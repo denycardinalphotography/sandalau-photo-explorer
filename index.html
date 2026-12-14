@@ -223,7 +223,7 @@ h3{font:600 14px Montserrat,sans-serif;color:var(--or);margin:18px 0 8px;letter-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 {
-const VERSION='0.4.1';
+const VERSION='0.4.2';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -309,6 +309,7 @@ async function loadAll(){
       const server=j.data,m=local?merge(local,server):merge(blank(),server);
       m.rev=server.rev||0;D=m;
       const strip=o=>JSON.stringify({...o,rev:0,saved:0});
+      if(migrateKw())setTimeout(sync,500);
       idb.set('data',D);refresh(true);
       if(local&&strip(merge(blank(),server))!==strip(D))sync();else syncState('ok');
     }else{sync()}
@@ -505,7 +506,7 @@ async function reverse(p){
 }
 function placeById(id){return D.places.find(p=>p.id===id)}
 function photosOf(id){return D.photos.filter(x=>x.placeId===id).sort((a,b)=>(b.taken||'').localeCompare(a.taken||''))}
-function chipsHtml(list,sel,attr){return `<div class="chips">${list.map(k=>`<button type="button" class="chip ${sel.includes(k)?'on':''}" ${attr}="${esc(k)}">${esc(k)}</button>`).join('')}</div>`}
+function chipsHtml(list,sel,attr){return `<div class="chips">${list.map(k=>`<button type="button" class="chip ${sel.some(y=>norm(y)===norm(k))?'on':''}" ${attr}="${esc(k)}">${esc(k)}</button>`).join('')}</div>`}
 
 function openPlace(id,isNew){
   const p=placeById(id);if(!p)return;
@@ -558,7 +559,7 @@ $('sheet').addEventListener('click',e=>{
   if(t.dataset.pj){const id=t.dataset.pj;p.projectIds=p.projectIds||[];p.projectIds.includes(id)?p.projectIds.splice(p.projectIds.indexOf(id),1):p.projectIds.push(id);t.classList.toggle('on');touch(p);return}
   if(t.dataset.a==='shot'){editShot(p);return}
   if(t.dataset.a==='noshot'){p.shotDir=null;touch(p);openPlace(p.id);return}
-  if(t.dataset.kw!=null){const k=t.dataset.kw;p.keywords=p.keywords||[];p.keywords.includes(k)?p.keywords.splice(p.keywords.indexOf(k),1):p.keywords.push(k);t.classList.toggle('on');touch(p);return}
+  if(t.dataset.kw!=null){const k=t.dataset.kw;p.keywords=p.keywords||[];const ix=p.keywords.findIndex(y=>norm(y)===norm(k));ix>=0?p.keywords.splice(ix,1):p.keywords.push(k);t.classList.toggle('on');touch(p);return}
   if(t.dataset.ph){openLightbox(photosOf(p.id),t.dataset.ph);return}
   const a=t.dataset.a;
   if(a==='close')closeSheet();
@@ -590,6 +591,7 @@ function nearestPlace(lat,lng,max=75){let best=null,bd=max;D.places.forEach(p=>{
 const kwOf=m=>{const a=[];const add=v=>{if(v==null)return;(Array.isArray(v)?v:String(v).split(/[;,]/)).forEach(k=>{k=String(k).split('|').pop().trim();if(k&&!a.some(y=>norm(y)===norm(k)))a.push(k)})};add(m.Keywords);add(m.subject);add(m.hierarchicalSubject);return a};
 const dirOf=m=>{for(const k of['GPSImgDirection','GimbalYawDegree','FlightYawDegree','CameraYawDegree']){const v=parseFloat(m[k]);if(isFinite(v))return Math.round(((v%360)+360)%360*10)/10}return null};
 function learnKeywords(list){let added=false;list.forEach(k=>{if(!D.keywords.some(y=>norm(y)===norm(k))){D.keywords.push(k);added=true}});if(added)D.lists_upd=now()}
+function kwToPlace(p,kws){if(!p||!kws||!kws.length)return;p.keywords=p.keywords||[];let ch=false;kws.forEach(k=>{if(!p.keywords.some(y=>norm(y)===norm(k))){p.keywords.push(k);ch=true}});if(ch)p.upd=now()}
 function catFromKw(p,kws){if(!p||p.category)return;const c=D.categories.find(c=>kws.some(k=>norm(k)===norm(c)));if(c){p.category=c;p.upd=now()}}
 async function importFiles(files,placeId,dropAt){
   files=files.filter(f=>/^image\//.test(f.type)||/\.(jpe?g|png|heic|heif|webp|tiff?)$/i.test(f.name));
@@ -619,7 +621,7 @@ async function importFiles(files,placeId,dropAt){
       if(curProj){x.projectId=curProj;const pp=placeById(x.placeId);if(pp&&!(pp.projectIds||[]).includes(curProj)){pp.projectIds=[...(pp.projectIds||[]),curProj];pp.upd=now()}}
       if(kws.length){learnKeywords(kws);withKw++}
       if(dir!=null)withDir++;
-      catFromKw(placeById(x.placeId),kws);
+      catFromKw(placeById(x.placeId),kws);kwToPlace(placeById(x.placeId),kws);
       if(!x.placeId)noGps.push(x.id);else if(x.dir==null)needDir.push(x.id);
       D.photos.push(x);n++;
       if(n%5===0){idb.set('data',D)}
@@ -682,7 +684,7 @@ async function rereadMeta(x,f){
   if(ph.f35src!=='manuel'){let f35=Math.round(parseFloat(meta.FocalLengthIn35mmFormat)||0)||null,src=f35?'photo':'';if(f35&&fl&&cam&&!crops()[cam])crops()[cam]=Math.round(f35/fl*10)/10;if(!f35&&fl&&cam){let c=crops()[cam];if(c==null){c=cropByMake(meta.Make);if(c)crops()[cam]=c}if(c==null){c=await askCrop(cam);if(c)crops()[cam]=c}if(c){f35=Math.round(fl*c);src='calcul'}}if(f35){ph.f35=f35;ph.f35src=src;ph.fov=fovOf(f35,ph.w,ph.h)}}
   const d=dirOf(meta);if(d!=null&&ph.dirSrc!=='manuel'){ph.dir=d;ph.dirSrc='photo'}
   const dt=meta.DateTimeOriginal||meta.CreateDate;if(dt instanceof Date&&!isNaN(dt))ph.taken=dt.toISOString();
-  const kws=kwOf(meta);if(kws.length){ph.keywords=[...new Set([...(ph.keywords||[]),...kws])];learnKeywords(kws);catFromKw(placeById(ph.placeId),kws)}
+  const kws=kwOf(meta);if(kws.length){ph.keywords=[...new Set([...(ph.keywords||[]),...kws])];learnKeywords(kws);catFromKw(placeById(ph.placeId),kws);kwToPlace(placeById(ph.placeId),kws)}
   if(ph.lat==null&&typeof meta.latitude==='number'){ph.lat=meta.latitude;ph.lng=meta.longitude}
   touch(ph);
 }
@@ -707,7 +709,7 @@ function pickPlace(photoIds,done){
     ${list.map(p=>`<button class="opt" data-p="${p.id}">${esc(p.name||'Sans nom')}<small>${esc(p.address||'')}${me?' · '+fDist(distTo(p)):''}</small></button>`).join('')}
     <div class="row"><button class="btn" data-x="1">Plus tard</button></div>`);
   b.onclick=e=>{const t=e.target.closest('button');if(!t)return;
-    const apply=pid=>{D.photos.forEach(x=>{if(photoIds.includes(x.id)){x.placeId=pid;x.upd=now()}});changed();done&&done();toast('Photos associées.')};
+    const apply=pid=>{D.photos.forEach(x=>{if(photoIds.includes(x.id)){x.placeId=pid;x.upd=now();kwToPlace(placeById(pid),x.keywords);catFromKw(placeById(pid),x.keywords||[])}});changed();done&&done();toast('Photos associées.')};
     if(t.dataset.p){closeModal();apply(t.dataset.p)}
     if(t.dataset.new){closeModal();$('lb').classList.add('hide');closeSheetKeep();showView('map');addMode=true;hint('Touche la carte pour placer le nouvel endroit');
       const once=ev=>{map.off('click',once);const p=D.places[D.places.length-1];if(p){openPlace(p.id);apply(p.id)}};setTimeout(()=>map.on('click',once),0)}
@@ -999,6 +1001,7 @@ function refreshSheetPhotos(){
   if($('shPh').dataset.ids===ids)return;
   $('shPh').dataset.ids=ids;$('shPhN').textContent='Photos ('+ph.length+')';$('shPh').innerHTML=ph.map(x=>thumbHtml(x)).join('');hydrate($('shPh'));
 }
+function migrateKw(){D.prefs=D.prefs||{};if(D.prefs.kwPlaces)return false;D.photos.forEach(x=>kwToPlace(placeById(x.placeId),x.keywords||[]));D.prefs.kwPlaces=1;D.prefs.upd=now();return true}
 function refresh(fit){
   {const P=projById(curProj);if(curProj&&!P)curProj=null;$('projBtn').textContent=P?'📁 '+P.name:'📁 Toutes mes images';$('projBtn').classList.toggle('on',!!P)}
   drawMarkers();drawArrows();drawGallery();refreshSheetPhotos();
