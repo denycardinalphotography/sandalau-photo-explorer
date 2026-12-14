@@ -172,7 +172,7 @@ h3{font:600 14px Montserrat,sans-serif;color:var(--or);margin:18px 0 8px;letter-
 </div>
 
 <section id="proj" class="panel full hide" aria-label="Projets">
-  <div class="ph"><h2>Projets</h2><button class="btn" id="pImp">Importer un projet</button><button class="btn or" id="pNew">＋ Nouveau projet</button><button class="x" id="pClose" aria-label="Fermer">✕</button></div>
+  <div class="ph"><h2>Projets</h2><button class="btn or" id="pNew">＋ Nouveau projet</button><button class="x" id="pClose" aria-label="Fermer">✕</button></div>
   <div class="pb" style="padding-bottom:0"><div class="g2"><label class="f">Chercher<input id="pQ" type="search" placeholder="Nom, client, adresse, date"></label><label class="f">Afficher<select id="pShow"><option value="en_cours">En cours</option><option value="archive">Archivés</option><option value="all">Tous</option></select></label></div></div>
   <div class="pb" id="pList"></div>
 </section>
@@ -223,7 +223,7 @@ h3{font:600 14px Montserrat,sans-serif;color:var(--or);margin:18px 0 8px;letter-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 {
-const VERSION='0.5';
+const VERSION='0.5.1';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -462,7 +462,6 @@ function editProject(P){
     <label class="f">Adresse<input id="pjA" value="${esc(P.address)}" placeholder="ex. 123 rue Victoria"></label>
     <div class="g2"><label class="f">Date<input id="pjD" type="date" value="${esc(P.date)}"></label><label class="f">État<select id="pjS"><option value="en_cours" ${P.status==='en_cours'?'selected':''}>En cours</option><option value="archive" ${P.status==='archive'?'selected':''}>Archivé</option></select></label></div>
     <label class="f">Notes<textarea id="pjT">${esc(P.notes)}</textarea></label>
-    ${isNew?'':`<h3>Sauvegarde du projet</h3><p class="sub">Exporte ce projet dans un fichier ZIP (endroits, prises prévues, photos) à garder dans iCloud Drive. Tu pourras le réimporter au besoin (Projets › Importer un projet).</p><div class="row"><button class="btn" data-exp="1">Exporter le projet (ZIP)</button><button class="btn rouge" data-exp="2">Exporter puis retirer de SANDALAU</button></div>`}
     <div class="row"><button class="btn or" data-s="1">${isNew?'Créer et ouvrir':'Enregistrer'}</button><button class="btn" data-x="1">Annuler</button>${isNew?'':'<button class="btn rouge" data-del="1">Supprimer le projet</button>'}</div>`);
   b.onclick=e=>{const t=e.target.closest('button');if(!t)return;
     if(t.dataset.x){closeModal();return}
@@ -479,7 +478,7 @@ async function exportProject(P,remove){
   const st=projStats(P),pls=st.pl,phs=st.ph;
   const data={rev:0,places:pls,photos:phs,projects:[P],categories:D.categories,keywords:D.keywords,lists_upd:'',del:{},prefs:{},exportProjet:P.id};
   const z=new JSZip();z.file('sandalau-donnees.json',JSON.stringify(data,null,1));
-  z.file('LISEZ-MOI.txt',`Projet SANDALAU « ${P.name} » (${[P.client,P.address,P.date].filter(Boolean).join(' · ')}), exporté le ${today()} avec SANDALAU v${VERSION}.\n${pls.length} endroits, ${phs.length} photos (1600 px, dossier photos/, noms originaux dans sandalau-donnees.json).\nPour le réimporter : SANDALAU › Projets › Importer un projet, et choisir ce fichier ZIP.`);
+  z.file('LISEZ-MOI.txt',`Projet SANDALAU « ${P.name} » (${[P.client,P.address,P.date].filter(Boolean).join(' · ')}), exporté le ${today()} avec SANDALAU v${VERSION}.\n${pls.length} endroits, ${phs.length} photos (1600 px, dossier photos/, noms originaux dans sandalau-donnees.json).\nPour le réimporter : SANDALAU › Réglages › Restaurer une sauvegarde, et choisir ce fichier ZIP.`);
   let miss=0;for(let i=0;i<phs.length;i++){prog(`Préparation des photos ${i+1} / ${phs.length}`,i/phs.length);const b=await blobOf(phs[i].fullId);if(b)z.file(zipName(phs[i]),b);else miss++}
   prog('Compression…',1);const blob=await z.generateAsync({type:'blob'});prog(null);
   download(blob,('SANDALAU projet '+projFolder(P)).replace(/[\\/:*?"<>|]/g,'-')+'.zip');
@@ -497,7 +496,7 @@ async function exportProject(P,remove){
 $('projBtn').onclick=()=>showView('proj');
 $('pClose').onclick=()=>showView('map');
 $('pNew').onclick=()=>editProject(null);
-$('pImp').onclick=()=>$('fileRest').click();
+
 $('pQ').oninput=drawProjects;$('pShow').onchange=drawProjects;
 $('pList').onclick=e=>{const o=e.target.closest('[data-open]');if(o){showView('map');setProj(o.dataset.open||null);toast(o.dataset.open?'Projet ouvert.':'Toutes mes images.',2000);return}const ed=e.target.closest('[data-edit]');if(ed)editProject(projById(ed.dataset.edit))};
 
@@ -938,8 +937,9 @@ function drawSettings(){
   <h3>Mes données</h3>
   <p class="sub">${D.places.length} endroits · ${D.photos.length} photos · ${D.places.filter(p=>p.status==='a_photographier').length} à photographier · ${D.places.filter(p=>p.status==='a_revisiter').length} à revisiter</p>
   <h3>Sauvegarde</h3>
-  <p class="sub">Tes données sont gardées dans ton Google Drive (dossier « SANDALAU », avec une copie automatique par jour). Pour une copie de plus dans iCloud Drive, télécharge une sauvegarde et choisis iCloud Drive.</p>
-  <div class="row"><button class="btn or" data-a="zip">Sauvegarde complète (ZIP avec photos)</button><button class="btn" data-a="json">Données (JSON)</button><button class="btn" data-a="csv">Endroits (CSV)</button><button class="btn" data-a="rest">Restaurer une sauvegarde</button></div>
+  ${projById(curProj)?`<p class="sub">Projet ouvert : <b style="color:var(--or)">${esc(projById(curProj).name)}</b>${projById(curProj).client?' · '+esc(projById(curProj).client):''}. La sauvegarde ne contient que ce projet (endroits, prises prévues, photos). Pour tout sauvegarder, reviens d'abord à « Toutes mes images ».</p>
+  <div class="row"><button class="btn or" data-a="pzip">Sauvegarder ce projet (ZIP avec photos)</button><button class="btn rouge" data-a="pzipdel">Sauvegarder puis retirer ce projet</button><button class="btn" data-a="rest">Restaurer une sauvegarde</button></div>`:`<p class="sub">Tes données sont gardées dans ton Google Drive (dossier « SANDALAU », avec une copie automatique par jour). Pour une copie de plus dans iCloud Drive, télécharge une sauvegarde et choisis iCloud Drive. Une sauvegarde d'un seul projet se fait en ouvrant ce projet d'abord.</p>
+  <div class="row"><button class="btn or" data-a="zip">Sauvegarde complète (ZIP avec photos)</button><button class="btn" data-a="json">Données (JSON)</button><button class="btn" data-a="csv">Endroits (CSV)</button><button class="btn" data-a="rest">Restaurer une sauvegarde</button></div>`}
   <h3>Relire les métadonnées</h3><p class="sub">Pour les photos importées avant la version 0.3.5 : choisis les fichiers originaux (même nom), et SANDALAU relit leur focale, leur appareil, leur direction et leurs mots-clés. Les fichiers ne sont pas modifiés.</p>
   <div class="row"><label class="btn" style="cursor:pointer">Choisir les fichiers originaux<input type="file" accept="image/*" multiple hidden id="reMany"></label></div>
   <h3>Mes appareils</h3>
@@ -958,6 +958,7 @@ $('setBody').onclick=async e=>{const cb=e.target.closest('[data-ck]');if(cb){app
   if(a==='json')download(new Blob([JSON.stringify(D,null,1)],{type:'application/json'}),`SANDALAU donnees ${today()}.json`);
   if(a==='csv')download(new Blob(['﻿'+placesCsv()],{type:'text/csv'}),`SANDALAU endroits ${today()}.csv`);
   if(a==='zip')exportZip();
+  if(a==='pzip'||a==='pzipdel'){const P=projById(curProj);if(P)exportProject(P,a==='pzipdel').then(drawSettings)}
   if(a==='rest')$('fileRest').click();
   if(a==='sync'){await sync();drawSettings()}
   if(a==='conn'){$('suUrl').value=cfg.url;$('suKey').value=cfg.key;$('setup').classList.remove('hide')}
