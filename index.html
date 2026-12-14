@@ -215,7 +215,7 @@ h3{font:600 14px Montserrat,sans-serif;color:var(--or);margin:18px 0 8px;letter-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 {
-const VERSION='0.3.3';
+const VERSION='0.3.5';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -445,7 +445,7 @@ async function reverse(p){
     const a=j.address||{};const rue=[a.house_number,a.road].filter(Boolean).join(' ');const ville=a.city||a.town||a.village||a.municipality||'';
     p.address=[rue,ville].filter(Boolean).join(', ')||j.display_name||'';
     if(!p.name)p.name=a.road||a.neighbourhood||a.park||ville||'';
-    touch(p);if(openId===p.id)openPlace(p.id);
+    touch(p);if(openId===p.id&&!DE&&!$('sheet').classList.contains('hide'))openPlace(p.id);
   }catch(e){}
 }
 function placeById(id){return D.places.find(p=>p.id===id)}
@@ -545,7 +545,7 @@ async function importFiles(files,placeId,dropAt){
       const id=uid(),r=await api('putPhoto',{id,name:f.name,full:await toB64(full),thumb:await toB64(thumb)});
       idb.set('img:'+r.fullId,full);idb.set('img:'+r.thumbId,thumb);
       const dt=meta.DateTimeOriginal||meta.CreateDate;
-      const x={id,origName:f.name,size:f.size,taken:dt instanceof Date&&!isNaN(dt)?dt.toISOString():'',lat:typeof meta.latitude==='number'?meta.latitude:null,lng:typeof meta.longitude==='number'?meta.longitude:null,placeId:placeId||null,keywords:kws,dir,dirSrc:dir!=null?'photo':'',f35,f35src,fl,cam,fov:fovOf(f35,im.naturalWidth,im.naturalHeight),fullId:r.fullId,thumbId:r.thumbId,w:im.naturalWidth,h:im.naturalHeight,added:now(),upd:now()};
+      const x={id,origName:f.name,size:f.size,taken:dt instanceof Date&&!isNaN(dt)?dt.toISOString():'',lat:typeof meta.latitude==='number'?meta.latitude:null,lng:typeof meta.longitude==='number'?meta.longitude:null,placeId:placeId||null,keywords:kws,dir,dirSrc:dir!=null?'photo':'',f35,f35src,fl,cam,fov:fovOf(f35,im.naturalWidth,im.naturalHeight),fullId:r.fullId,thumbId:r.thumbId,w:im.naturalWidth,h:im.naturalHeight,meta:pickMeta(meta),added:now(),upd:now()};
       if(!x.placeId&&x.lat!=null){
         let p=nearestPlace(x.lat,x.lng);
         if(!p){p={id:uid(),name:'',address:'',lat:x.lat,lng:x.lng,category:'',status:'photographie',priority:'normale',description:'',notes:'',ideas:'',keywords:[],created:now(),lastVisit:x.taken?x.taken.slice(0,10):'',upd:now()};D.places.push(p);created.push(p)}
@@ -576,6 +576,35 @@ async function importFiles(files,placeId,dropAt){
   else if(needDir.length)dirQueue(needDir);
   else if(created.length===1&&!placeId)openPlace(created[0].id);
   (async()=>{for(const p of created){await reverse(p);await new Promise(r=>setTimeout(r,1100))}})();
+}
+
+/* ---------- Métadonnées ---------- */
+const META=[['Make','Marque'],['Model','Appareil'],['LensMake','Marque de l’objectif'],['LensModel','Objectif'],['FocalLength','Focale réelle (mm)'],['FocalLengthIn35mmFormat','Focale éq. 35 mm'],['FNumber','Ouverture (f/)'],['ExposureTime','Vitesse'],['ISO','ISO'],['ExposureCompensation','Correction d’exposition'],['DateTimeOriginal','Prise de vue'],['GPSImgDirection','Direction (°)'],['GPSAltitude','Altitude (m)'],['latitude','Latitude'],['longitude','Longitude'],['ExifImageWidth','Largeur originale'],['ExifImageHeight','Hauteur originale'],['Software','Logiciel'],['Artist','Auteur'],['Copyright','Droits']];
+function pickMeta(m){const o={};META.forEach(([k])=>{let v=m[k];if(v==null||v==='')return;if(v instanceof Date)v=isNaN(v)?null:v.toISOString();else if(typeof v==='number')v=Math.round(v*100000)/100000;else if(typeof v!=='string')v=String(v);if(v!=null)o[k]=v});const kw=kwOf(m);if(kw.length)o.Keywords=kw.join(', ');return o}
+const fmtMeta=(k,v)=>k==='ExposureTime'&&+v<1?'1/'+Math.round(1/+v)+' s':k==='ExposureTime'?v+' s':k==='DateTimeOriginal'?new Date(v).toLocaleString('fr-CA'):String(v);
+function showMeta(x){
+  const m=x.meta||{},rows=META.filter(([k])=>m[k]!=null).map(([k,t])=>`<tr><td class="sub" style="padding:4px 10px 4px 0;vertical-align:top">${esc(t)}</td><td style="padding:4px 0;overflow-wrap:anywhere">${esc(fmtMeta(k,m[k]))}</td></tr>`).join('')+(m.Keywords?`<tr><td class="sub" style="padding:4px 10px 4px 0">Mots-clés</td><td>${esc(m.Keywords)}</td></tr>`:'');
+  const b=modal(`<h2>Métadonnées</h2><p class="sub" style="overflow-wrap:anywhere">${esc(x.origName)}</p>${rows?`<table style="width:100%;border-collapse:collapse;font-size:14px">${rows}</table>`:'<p>Aucune métadonnée gardée pour cette photo. Elle a sans doute été importée avant la version 0.3.5.</p>'}
+  ${m.FocalLength&&!m.FocalLengthIn35mmFormat?'<p class="sub">Pas de focale équivalente 35 mm dans la photo : SANDALAU la calcule avec le facteur de l’appareil (Réglages › Mes appareils).</p>':''}
+  ${!m.FocalLength&&!m.FocalLengthIn35mmFormat&&rows?'<p class="sub">Aucune focale dans la photo (souvent le cas avec un objectif manuel). Choisis-la dans « Champ de vision de l’objectif ».</p>':''}
+  <div class="row"><label class="btn or" style="cursor:pointer">Relire depuis le fichier original<input type="file" accept="image/*" hidden id="reMeta"></label><button class="btn" data-x="1">Fermer</button></div>`);
+  b.querySelector('[data-x]').onclick=closeModal;
+  $('reMeta').onchange=async e=>{const f=e.target.files[0];if(!f)return;if(f.name!==x.origName&&!confirm('Le nom choisi ('+f.name+') est différent de '+x.origName+'. Continuer ?'))return;await rereadMeta(x,f);closeModal();drawLb();toast('Métadonnées relues.')};
+}
+async function rereadMeta(x,f){
+  let meta={};try{meta=await exifr.parse(f,{tiff:true,exif:true,gps:true,xmp:true,iptc:true,mergeOutput:true})||{}}catch(e){}
+  const ph=D.photos.find(y=>y.id===x.id)||x;ph.meta=pickMeta(meta);
+  const fl=parseFloat(meta.FocalLength)||null,cam=camKey(meta);ph.fl=fl;ph.cam=cam;
+  if(ph.f35src!=='manuel'){let f35=Math.round(parseFloat(meta.FocalLengthIn35mmFormat)||0)||null,src=f35?'photo':'';if(f35&&fl&&cam&&!crops()[cam])crops()[cam]=Math.round(f35/fl*10)/10;if(!f35&&fl&&cam){let c=crops()[cam];if(c==null){c=cropByMake(meta.Make);if(c)crops()[cam]=c}if(c==null){c=await askCrop(cam);if(c)crops()[cam]=c}if(c){f35=Math.round(fl*c);src='calcul'}}if(f35){ph.f35=f35;ph.f35src=src;ph.fov=fovOf(f35,ph.w,ph.h)}}
+  const d=dirOf(meta);if(d!=null&&ph.dirSrc!=='manuel'){ph.dir=d;ph.dirSrc='photo'}
+  const dt=meta.DateTimeOriginal||meta.CreateDate;if(dt instanceof Date&&!isNaN(dt))ph.taken=dt.toISOString();
+  const kws=kwOf(meta);if(kws.length){ph.keywords=[...new Set([...(ph.keywords||[]),...kws])];learnKeywords(kws);catFromKw(placeById(ph.placeId),kws)}
+  if(ph.lat==null&&typeof meta.latitude==='number'){ph.lat=meta.latitude;ph.lng=meta.longitude}
+  touch(ph);
+}
+async function rereadMany(files){
+  let n=0,miss=[];for(let i=0;i<files.length;i++){const f=files[i];prog('Lecture '+(i+1)+' / '+files.length+' : '+f.name,i/files.length);const x=D.photos.find(y=>y.origName===f.name);if(!x){miss.push(f.name);continue}await rereadMeta(x,f);n++}
+  prog(null);toast(n+' photo(s) mise(s) à jour'+(miss.length?', '+miss.length+' introuvable(s) dans SANDALAU':'')+'.',6000);
 }
 
 /* ---------- Appareils et facteur de recadrage ---------- */
@@ -656,7 +685,7 @@ function drawLb(){
   const canCompass=typeof DeviceOrientationEvent!=='undefined'&&('ontouchstart' in window);
   $('lbInfo').innerHTML=`<div class="fn">${esc(x.origName)}</div>
     <p class="sub" style="margin:4px 0">${x.taken?'Prise le '+esc(fDate(x.taken))+' · ':''}${p?esc(p.name||'Endroit sans nom'):'Sans endroit'}${x.lat!=null?' · GPS de la photo':''}</p>
-    <div class="row"><button class="btn or" data-a="copy">Copier le nom du fichier</button><button class="btn" data-a="map">Voir sur la carte</button>${p?'<button class="btn" data-a="place">Ouvrir l’endroit</button>':''}<button class="btn" data-a="assoc">${p?'Changer d’endroit':'Associer à un endroit'}</button><button class="btn" data-a="kw">Mots-clés</button>${p?'<button class="btn" data-a="unlink">Retirer de cet endroit</button>':''}<button class="btn rouge" data-a="remove">Retirer de SANDALAU</button></div>
+    <div class="row"><button class="btn or" data-a="copy">Copier le nom du fichier</button><button class="btn" data-a="map">Voir sur la carte</button>${p?'<button class="btn" data-a="place">Ouvrir l’endroit</button>':''}<button class="btn" data-a="assoc">${p?'Changer d’endroit':'Associer à un endroit'}</button><button class="btn" data-a="kw">Mots-clés</button><button class="btn" data-a="meta">ℹ Métadonnées</button>${p?'<button class="btn" data-a="unlink">Retirer de cet endroit</button>':''}<button class="btn rouge" data-a="remove">Retirer de SANDALAU</button></div>
     ${(x.keywords||[]).length?'<div class="chips">'+x.keywords.map(k=>`<span class="chip on" style="display:inline-flex;align-items:center">${esc(k)}</span>`).join('')+'</div>':''}
     <h3>Direction de la caméra</h3>
     <div style="display:flex;gap:14px;align-items:center">
@@ -675,8 +704,8 @@ function drawLb(){
 }
 $('lbP').onclick=()=>{if(lbI>0){lbI--;drawLb()}};
 $('lbN').onclick=()=>{if(lbI<lbList.length-1){lbI++;drawLb()}};
-$('lbX').onclick=()=>$('lb').classList.add('hide');
-document.addEventListener('keydown',e=>{if($('lb').classList.contains('hide'))return;if(e.key==='ArrowLeft')$('lbP').click();if(e.key==='ArrowRight')$('lbN').click();if(e.key==='Escape')$('lbX').click()});
+$('lbX').onclick=()=>{$('lb').classList.add('hide');if(DE)$('dirBar').classList.remove('hide')};
+document.addEventListener('keydown',e=>{if(DE&&$('lb').classList.contains('hide')&&$('modal').classList.contains('hide')){if(e.key==='Escape'){e.preventDefault();DE.end(false)}if(e.key==='Enter'&&!/INPUT|TEXTAREA|BUTTON/.test(document.activeElement.tagName)){e.preventDefault();DE.end(true)}return}if($('lb').classList.contains('hide'))return;if(e.key==='ArrowLeft')$('lbP').click();if(e.key==='ArrowRight')$('lbN').click();if(e.key==='Escape')$('lbX').click()});
 let tx0=null;$('lbImg').addEventListener('touchstart',e=>{tx0=e.touches[0].clientX},{passive:true});
 $('lbImg').addEventListener('touchend',e=>{if(tx0==null)return;const dx=e.changedTouches[0].clientX-tx0;tx0=null;if(Math.abs(dx)>50)(dx<0?$('lbN'):$('lbP')).click()});
 $('lbInfo').onclick=e=>{const ff=e.target.closest('[data-f35]');if(ff){const x=lbList[lbI];x.f35=+ff.dataset.f35;x.f35src='manuel';x.fov=fovOf(x.f35,x.w,x.h);touch(x);drawLb();return}const dd=e.target.closest('[data-dir]');if(dd){lbSetDir(+dd.dataset.dir,true);$('dirR').value=dd.dataset.dir;return}const a=e.target.closest('[data-a]')?.dataset.a;const x=lbList[lbI];if(!a||!x)return;const p=placeById(x.placeId);
@@ -685,6 +714,8 @@ $('lbInfo').onclick=e=>{const ff=e.target.closest('[data-f35]');if(ff){const x=l
   if(a==='place'){$('lb').classList.add('hide');showView('map');openPlace(p.id)}
   if(a==='assoc')pickPlace([x.id],drawLb);
   if(a==='nodir'){lbSetDir(null,true);drawLb()}
+  if(a==='meta')showMeta(x);
+  if(a==='dirmap'&&DE&&DE.x.id===x.id){$('lb').classList.add('hide');$('dirBar').classList.remove('hide');return}
   if(a==='dirmap'){const pos=photoPos(x);if(!pos)return toast('Associe d’abord la photo à un endroit.');const keep=lbList.slice();$('lb').classList.add('hide');startDirEdit(x,pos,()=>openLightbox(keep.length?keep:[x],x.id))}
   if(a==='compass')compassOnce(d=>{lbSetDir(d,true);$('dirR').value=Math.round(d);toast('Direction enregistrée : '+dirTxt(d))});
   if(a==='unlink'&&confirm('Retirer cette photo de « '+(p.name||'cet endroit')+' » ?\nElle reste dans la galerie, sans endroit.')){x.placeId=null;x.upd=now();changed();drawLb();if(openId)openPlace(openId);toast('Photo retirée de l’endroit.')}
@@ -721,13 +752,13 @@ function startDirEdit(x,pos,after,info){
   const drawMm=()=>{$('dirMm').innerHTML='<span class="sub" style="align-self:center">Focale :</span>'+[16,24,35,50,85,135,200,400].map(f=>`<button type="button" class="chip ${x.f35===f?'on':''}" data-mm="${f}">${f} mm</button>`).join('')};
   drawMm();
   $('dirMm').onclick=e=>{const b=e.target.closest('[data-mm]');if(!b)return;const ph=D.photos.find(y=>y.id===x.id)||x;ph.f35=x.f35=+b.dataset.mm;ph.f35src='manuel';ph.fov=x.fov=fovOf(ph.f35,ph.w,ph.h);touch(ph);drawMm();$('dirName').textContent=x.origName+' · '+x.f35+' mm';const el=cone.getElement();if(el)el.innerHTML=coneSvg(d,170,x.fov,x.f35)};
-  $('dirName').textContent=x.origName+(x.f35?' · '+x.f35+' mm':'');$('dirImg').removeAttribute('src');imgUrl(x.thumbId).then(u=>{if(u&&DE&&DE.x===x)$('dirImg').src=u});
+  $('dirName').textContent=x.origName+(x.f35?' · '+x.f35+' mm':' · focale inconnue, choisis-la ci-dessous');$('dirImg').removeAttribute('src');imgUrl(x.thumbId).then(u=>{if(u&&DE&&DE.x===x)$('dirImg').src=u});
   $('dirOk').textContent=info&&/^Photo (\d+) \/ (\d+)$/.test(info)&&RegExp.$1!==RegExp.$2?'Enregistrer et suivante':'Enregistrer';
   $('dirBar').classList.remove('hide');
 }
 $('dirOk').onclick=()=>DE&&DE.end(true);
 $('dirNo').onclick=()=>DE&&DE.end(false);
-$('dirView').onclick=()=>{if(!DE)return;const x=DE.x;DE.end(true,true);const p=placeById(x.placeId);openLightbox(p?photosOf(p.id):[x],x.id)};
+$('dirView').onclick=()=>{if(!DE)return;const x=DE.x;$('dirBar').classList.add('hide');openLightbox([x],x.id)};
 /* File de photos à orienter, une après l'autre */
 function dirQueue(ids){
   const q=ids.map(id=>D.photos.find(x=>x.id===id)).filter(x=>x&&photoPos(x));
@@ -773,6 +804,7 @@ $('results').onclick=e=>{const t=e.target.closest('button');if(!t)return;
 
 /* ---------- Réglages, sauvegarde, restauration ---------- */
 function drawSettings(){
+  setTimeout(()=>{const r=$('reMany');if(r)r.onchange=e=>{const f=[...e.target.files];e.target.value='';if(f.length)rereadMany(f).then(drawSettings)}},0);
   $('setBody').innerHTML=`
   <div style="display:flex;gap:14px;align-items:center"><img src="icon-192.png" alt="" style="width:64px;height:64px;border-radius:14px"><div><b style="font:700 18px Montserrat;letter-spacing:.06em">SANDALAU Photo Explorer</b><div class="sub">Version ${VERSION} · By Deny Cardinal Photography</div></div></div>
   <h3>Mes données</h3>
@@ -780,6 +812,8 @@ function drawSettings(){
   <h3>Sauvegarde</h3>
   <p class="sub">Tes données sont gardées dans ton Google Drive (dossier « SANDALAU », avec une copie automatique par jour). Pour une copie de plus dans iCloud Drive, télécharge une sauvegarde et choisis iCloud Drive.</p>
   <div class="row"><button class="btn or" data-a="zip">Sauvegarde complète (ZIP avec photos)</button><button class="btn" data-a="json">Données (JSON)</button><button class="btn" data-a="csv">Endroits (CSV)</button><button class="btn" data-a="rest">Restaurer une sauvegarde</button></div>
+  <h3>Relire les métadonnées</h3><p class="sub">Pour les photos importées avant la version 0.3.5 : choisis les fichiers originaux (même nom), et SANDALAU relit leur focale, leur appareil, leur direction et leurs mots-clés. Les fichiers ne sont pas modifiés.</p>
+  <div class="row"><label class="btn" style="cursor:pointer">Choisir les fichiers originaux<input type="file" accept="image/*" multiple hidden id="reMany"></label></div>
   <h3>Mes appareils</h3>
   ${Object.keys(crops()).length?Object.entries(crops()).sort().map(([c,k])=>`<div style="margin:0 0 10px"><div>${esc(c)}</div><div class="chips" style="margin:4px 0">${CROPS.map(([v,t,m])=>`<button type="button" class="chip ${k===v?'on':''}" data-cam="${esc(c)}" data-ck="${v}">${t} ${m}</button>`).join('')}</div></div>`).join(''):'<p class="sub">Les appareils apparaîtront ici au fil des importations.</p>'}
   <h3>Catégories</h3><p class="sub">Une par ligne.</p>
