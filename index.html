@@ -72,6 +72,7 @@ button{cursor:pointer;border:0;background:none}
 <div id="map"></div>
 <div id="tools">
   <button class="fab" id="bLocate" title="Ma position" aria-label="Recentrer sur ma position">◎</button>
+  <button class="fab" id="bCones" title="Afficher ou masquer les cônes" aria-label="Afficher ou masquer les cônes de prise de vue">◭</button>
   <button class="fab" id="bLayer" title="Plan / satellite" aria-label="Changer de fond de carte">🛰</button>
   <button class="fab" id="bHere" title="Ajouter un endroit à ma position" aria-label="Ajouter un endroit à ma position">📍</button>
 </div>
@@ -79,11 +80,11 @@ button{cursor:pointer;border:0;background:none}
 <div id="hint" class="hide"></div>
 <style>
 #dirBar{position:fixed;z-index:1260;left:10px;right:10px;bottom:calc(var(--bot) + 84px);background:var(--nuit);border:1px solid var(--or);border-radius:16px;padding:12px 14px;box-shadow:0 8px 24px #0008;display:flex;flex-wrap:wrap;gap:8px;align-items:center;max-width:620px;margin:0 auto}
-#dirBar b{flex:1 1 100%;font:600 16px Inter;color:var(--blanc)}
+#dirBar b{display:block;font:600 16px Inter;color:var(--blanc)}
 #dirBar small{flex:1 1 100%;color:var(--mute);font-size:13px}
 .dh{width:30px;height:30px;border-radius:50%;background:var(--or);border:3px solid #fff;box-shadow:0 2px 8px #0009}
 </style>
-<div id="dirBar" class="hide"><b id="dirBarT"></b><small>Glisse le rond doré, ou touche la carte là où pointait la caméra.</small><button class="btn or" id="dirOk">Enregistrer</button><button class="btn" id="dirNo">Annuler</button></div>
+<div id="dirBar" class="hide"><div style="display:flex;gap:10px;align-items:center;flex:1 1 100%"><img id="dirImg" alt="" style="width:56px;height:56px;border-radius:8px;object-fit:cover;background:var(--nuit2);flex:none"><div style="min-width:0"><b id="dirBarT"></b><div id="dirName" class="sub" style="overflow-wrap:anywhere"></div></div></div><small>Glisse le rond doré, ou touche la carte là où pointait la caméra.</small><button class="btn or" id="dirOk">Enregistrer</button><button class="btn" id="dirView">Voir la photo</button><button class="btn" id="dirNo">Annuler</button></div>
 
 <style>
 #nav{position:fixed;z-index:1250;left:0;right:0;bottom:0;padding:6px 6px calc(var(--bot) + 6px);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--nuit);border-top:1px solid var(--line)}
@@ -213,7 +214,7 @@ h3{font:600 14px Montserrat,sans-serif;color:var(--or);margin:18px 0 8px;letter-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 {
-const VERSION='0.2.2';
+const VERSION='0.3.1';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -386,20 +387,26 @@ function drawMarkers(){
 const arL=L.layerGroup().addTo(map);
 const DIRS=['Nord','Nord-Est','Est','Sud-Est','Sud','Sud-Ouest','Ouest','Nord-Ouest'];
 const dirTxt=d=>d==null?'':DIRS[Math.round(((d%360)+360)%360/45)%8]+' ('+Math.round(d)+'°)';
-function coneSvg(d,sz=64){const r=sz/2-2;return `<svg width="${sz}" height="${sz}" viewBox="${-sz/2} ${-sz/2} ${sz} ${sz}" style="overflow:visible">${d==null?'':`<g transform="rotate(${d})"><path d="M0,0 L${-r*0.42},${-r} A${r},${r} 0 0 1 ${r*0.42},${-r} Z" fill="#C6AA75" fill-opacity=".55" stroke="#fff" stroke-width="1.5"/><path d="M0,${-r*0.35} L0,${-r*0.92}" stroke="#142D3E" stroke-width="2.5" stroke-linecap="round"/><path d="M-5,${-r*0.78} L0,${-r*0.95} L5,${-r*0.78}" fill="none" stroke="#142D3E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></g>`}<circle r="5" fill="#C6AA75" stroke="#fff" stroke-width="2"/></svg>`}
+const FOV0=50;
+const fovOf=(f35,w,h)=>f35>0?Math.round(2*Math.atan(((w||3)>=(h||2)?36:24)/(2*f35))*180/Math.PI):null;
+const lensTxt=x=>x.fov==null?'Champ de vision inconnu (≈ '+FOV0+'°)':(x.fov>=70?'Grand-angle':x.fov>=35?'Normal':x.fov>=15?'Téléobjectif':'Long téléobjectif')+' · '+x.fov+'°'+(x.f35?' ('+x.f35+' mm éq.)':'');
+function coneSvg(d,sz=64,fov){const r=sz/2-2,h=Math.min(170,Math.max(4,fov??FOV0))/2*Math.PI/180,sx=(r*Math.sin(h)).toFixed(1),sy=(-r*Math.cos(h)).toFixed(1);return `<svg width="${sz}" height="${sz}" viewBox="${-sz/2} ${-sz/2} ${sz} ${sz}" style="overflow:visible">${d==null?'':`<g transform="rotate(${d})"><path d="M0,0 L${-sx},${sy} A${r},${r} 0 0 1 ${sx},${sy} Z" fill="#C6AA75" fill-opacity=".55" stroke="#fff" stroke-width="1.5"${fov==null?' stroke-dasharray="4 3"':''}/><path d="M0,${-r*0.35} L0,${-r*0.92}" stroke="#142D3E" stroke-width="2.5" stroke-linecap="round"/><path d="M-5,${-r*0.78} L0,${-r*0.95} L5,${-r*0.78}" fill="none" stroke="#142D3E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></g>`}<circle r="5" fill="#C6AA75" stroke="#fff" stroke-width="2"/></svg>`}
 const photoPos=x=>{if(x.lat!=null)return[x.lat,x.lng];const p=placeById(x.placeId);return p?[p.lat,p.lng]:null};
+let conesOn=(()=>{try{return localStorage.getItem('sandalau-cones')!=='0'}catch(e){return true}})();
 function drawArrows(){
   arL.clearLayers();
-  if(map.getZoom()<15)return;
+  $('bCones').classList.toggle('on',conesOn);
+  if(!conesOn||map.getZoom()<15)return;
   D.photos.forEach(x=>{
     if(x.dir==null&&x.lat==null)return;
     const p=placeById(x.placeId);if(p&&!visible(p))return;
     const pos=photoPos(x);if(!pos)return;
-    L.marker(pos,{icon:L.divIcon({className:'arrow',html:coneSvg(x.dir),iconSize:[64,64],iconAnchor:[32,32]}),zIndexOffset:-500,title:x.origName+(x.dir!=null?' — '+dirTxt(x.dir):'')})
-      .on('click',()=>{const l=p?photosOf(p.id):[x];openLightbox(l,x.id)}).addTo(arL);
+    L.marker(pos,{icon:L.divIcon({className:'arrow',html:coneSvg(x.dir,64,x.fov),iconSize:[64,64],iconAnchor:[32,32]}),zIndexOffset:-500,title:x.origName+(x.dir!=null?' — '+dirTxt(x.dir):'')})
+      .on('click',()=>{const pos=photoPos(x);if(pos)startDirEdit(x,pos,null)}).addTo(arL);
   });
 }
 map.on('zoomend',drawArrows);
+$('bCones').onclick=()=>{conesOn=!conesOn;try{localStorage.setItem('sandalau-cones',conesOn?'1':'0')}catch(e){}drawArrows();toast(conesOn?'Cônes affichés (zoome près des rues pour les voir).':'Cônes masqués.',2000)};
 function drawLegend(){
   const items=[...Object.entries(STATUS).map(([k,v])=>[k,v.t,v.c]),['haute','Prioritaire',RED]];
   const open=legendOpen();
@@ -466,8 +473,8 @@ function openPlace(id,isNew){
       <label class="f">Catégorie<select data-f="category"><option value="">—</option>${D.categories.map(c=>`<option ${p.category===c?'selected':''}>${esc(c)}</option>`).join('')}</select></label>
       <label class="f">Dernière visite<input type="date" data-f="lastVisit" value="${esc(p.lastVisit||'')}"></label>
     </div>
-    <h3>Photos (${ph.length})</h3>
-    <div class="thumbs">${ph.map(x=>thumbHtml(x)).join('')}</div>
+    <h3 id="shPhN">Photos (${ph.length})</h3>
+    <div class="thumbs" id="shPh">${ph.map(x=>thumbHtml(x)).join('')}</div>
     <div class="row"><button class="btn" data-a="addph">⇪ Ajouter des photos</button></div>
     <h3>Mots-clés</h3>${chipsHtml(D.keywords,p.keywords||[],'data-kw')}
     <label class="f">Description<textarea data-f="description">${esc(p.description)}</textarea></label>
@@ -523,19 +530,19 @@ async function importFiles(files,placeId,dropAt){
   files=files.filter(f=>/^image\//.test(f.type)||/\.(jpe?g|png|heic|heif|webp|tiff?)$/i.test(f.name));
   if(!files.length)return toast('Aucune photo reconnue.');
   if(!cfg.url){$('setup').classList.remove('hide');return}
-  let n=0,dup=0,noGps=[],errs=[],created=[],dropPlace=null,withDir=0,withKw=0;
+  let n=0,dup=0,noGps=[],errs=[],created=[],dropPlace=null,withDir=0,withKw=0,needDir=[];
   for(let i=0;i<files.length;i++){
     const f=files[i];prog(`Importation ${i+1} / ${files.length} : ${f.name}`,i/files.length);
     if(D.photos.some(x=>x.origName===f.name&&x.size===f.size)){dup++;continue}
     try{
       let meta={};try{meta=await exifr.parse(f,{tiff:true,exif:true,gps:true,xmp:true,iptc:true,mergeOutput:true})||{}}catch(e){try{meta=await exifr.parse(f,{gps:true})||{}}catch(e2){}}
-      const kws=kwOf(meta),dir=dirOf(meta);
+      const kws=kwOf(meta),dir=dirOf(meta),f35=Math.round(parseFloat(meta.FocalLengthIn35mmFormat)||0)||null;
       const[im,u]=await loadImg(f);
       const full=await shrink(im,1600,.85),thumb=await shrink(im,400,.78);URL.revokeObjectURL(u);
       const id=uid(),r=await api('putPhoto',{id,name:f.name,full:await toB64(full),thumb:await toB64(thumb)});
       idb.set('img:'+r.fullId,full);idb.set('img:'+r.thumbId,thumb);
       const dt=meta.DateTimeOriginal||meta.CreateDate;
-      const x={id,origName:f.name,size:f.size,taken:dt instanceof Date&&!isNaN(dt)?dt.toISOString():'',lat:typeof meta.latitude==='number'?meta.latitude:null,lng:typeof meta.longitude==='number'?meta.longitude:null,placeId:placeId||null,keywords:kws,dir,dirSrc:dir!=null?'photo':'',fullId:r.fullId,thumbId:r.thumbId,w:im.naturalWidth,h:im.naturalHeight,added:now(),upd:now()};
+      const x={id,origName:f.name,size:f.size,taken:dt instanceof Date&&!isNaN(dt)?dt.toISOString():'',lat:typeof meta.latitude==='number'?meta.latitude:null,lng:typeof meta.longitude==='number'?meta.longitude:null,placeId:placeId||null,keywords:kws,dir,dirSrc:dir!=null?'photo':'',f35,fov:fovOf(f35,im.naturalWidth,im.naturalHeight),fullId:r.fullId,thumbId:r.thumbId,w:im.naturalWidth,h:im.naturalHeight,added:now(),upd:now()};
       if(!x.placeId&&x.lat!=null){
         let p=nearestPlace(x.lat,x.lng);
         if(!p){p={id:uid(),name:'',address:'',lat:x.lat,lng:x.lng,category:'',status:'photographie',priority:'normale',description:'',notes:'',ideas:'',keywords:[],created:now(),lastVisit:x.taken?x.taken.slice(0,10):'',upd:now()};D.places.push(p);created.push(p)}
@@ -545,7 +552,7 @@ async function importFiles(files,placeId,dropAt){
       if(kws.length){learnKeywords(kws);withKw++}
       if(dir!=null)withDir++;
       catFromKw(placeById(x.placeId),kws);
-      if(!x.placeId)noGps.push(x.id);
+      if(!x.placeId)noGps.push(x.id);else if(x.dir==null)needDir.push(x.id);
       D.photos.push(x);n++;
       if(n%5===0){idb.set('data',D)}
     }catch(e){errs.push(f.name)}
@@ -559,9 +566,10 @@ async function importFiles(files,placeId,dropAt){
   if(errs.length)msg+=`, ${errs.length} non lue${errs.length>1?'s':''} (${errs.slice(0,3).join(', ')})`;
   toast(msg+'.',6000);
   if(placeId&&openId===placeId)openPlace(placeId);
-  for(const p of created){await reverse(p);await new Promise(r=>setTimeout(r,1100))}
-  if(noGps.length)setTimeout(()=>{if(confirm(noGps.length+' photo(s) sans position GPS. Les associer maintenant à un endroit ?'))pickPlace(noGps)},400);
+  if(noGps.length)setTimeout(()=>{if(confirm(noGps.length+' photo(s) sans position GPS. Les associer maintenant à un endroit ?'))pickPlace(noGps,()=>dirQueue([...needDir,...noGps.filter(id=>D.photos.find(x=>x.id===id)?.dir==null)]));else dirQueue(needDir)},400);
+  else if(needDir.length)dirQueue(needDir);
   else if(created.length===1&&!placeId)openPlace(created[0].id);
+  (async()=>{for(const p of created){await reverse(p);await new Promise(r=>setTimeout(r,1100))}})();
 }
 
 /* ---------- Choisir un endroit (association) ---------- */
@@ -575,7 +583,7 @@ function pickPlace(photoIds,done){
     const apply=pid=>{D.photos.forEach(x=>{if(photoIds.includes(x.id)){x.placeId=pid;x.upd=now()}});changed();done&&done();toast('Photos associées.')};
     if(t.dataset.p){closeModal();apply(t.dataset.p)}
     if(t.dataset.new){closeModal();$('lb').classList.add('hide');closeSheetKeep();showView('map');addMode=true;hint('Touche la carte pour placer le nouvel endroit');
-      const once=ev=>{map.off('click',once);const p=D.places[D.places.length-1];if(p)apply(p.id),openPlace(p.id)};setTimeout(()=>map.on('click',once),0)}
+      const once=ev=>{map.off('click',once);const p=D.places[D.places.length-1];if(p){openPlace(p.id);apply(p.id)}};setTimeout(()=>map.on('click',once),0)}
     if(t.dataset.x)closeModal();};
 }
 
@@ -638,14 +646,15 @@ function drawLb(){
     ${(x.keywords||[]).length?'<div class="chips">'+x.keywords.map(k=>`<span class="chip on" style="display:inline-flex;align-items:center">${esc(k)}</span>`).join('')+'</div>':''}
     <h3>Direction de la caméra</h3>
     <div style="display:flex;gap:14px;align-items:center">
-      <div id="dirPrev" style="flex:none;width:72px;height:72px;border-radius:50%;background:var(--nuit2);border:1px solid var(--line);display:grid;place-items:center;position:relative">${coneSvg(x.dir,64)}<span style="position:absolute;top:1px;font-size:10px;color:var(--mute)">N</span></div>
+      <div id="dirPrev" style="flex:none;width:72px;height:72px;border-radius:50%;background:var(--nuit2);border:1px solid var(--line);display:grid;place-items:center;position:relative">${coneSvg(x.dir,64,x.fov)}<span style="position:absolute;top:1px;font-size:10px;color:var(--mute)">N</span></div>
       <div style="flex:1">
         <div id="dirTxt" class="sub">${x.dir!=null?esc(dirTxt(x.dir))+(x.dirSrc==='photo'?' · lue dans la photo':' · réglée à la main'):'Pas de direction. Glisse le curseur pour l’indiquer.'}</div>
         <input id="dirR" type="range" min="0" max="359" step="1" value="${x.dir??0}" aria-label="Direction en degrés" style="width:100%;height:44px;accent-color:#C6AA75">
         <div class="row" style="margin:4px 0 0"><button class="btn or" data-a="dirmap">🗺 Régler sur la carte</button>${['N','E','S','O'].map((t,i)=>`<button class="btn" data-dir="${i*90}" style="min-width:44px">${t}</button>`).join('')}${canCompass?'<button class="btn or" data-a="compass">🧭 Pointer avec le téléphone</button>':''}${x.dir!=null?'<button class="btn" data-a="nodir">Effacer</button>':''}</div>
       </div>
     </div>`;
-  const setDir=(d,save)=>{x.dir=d==null?null:Math.round(d)%360;x.dirSrc=d==null?'':'manuel';$('dirPrev').innerHTML=coneSvg(x.dir,64)+'<span style="position:absolute;top:1px;font-size:10px;color:var(--mute)">N</span>';$('dirTxt').textContent=x.dir!=null?dirTxt(x.dir)+' · réglée à la main':'Pas de direction.';if(save)touch(x)};
+  $('lbInfo').insertAdjacentHTML('beforeend',`<h3>Champ de vision de l'objectif</h3><p class="sub" id="fovTxt" style="margin:0 0 6px">${esc(lensTxt(x))}</p><div class="chips">${[[16,'Ultra grand-angle 16'],[24,'Grand-angle 24'],[35,'35'],[50,'Normal 50'],[85,'85'],[135,'Télé 135'],[200,'Télé 200'],[400,'400']].map(([f,t])=>`<button type="button" class="chip ${x.f35===f?'on':''}" data-f35="${f}">${t} mm</button>`).join('')}</div>`);
+  const setDir=(d,save)=>{x.dir=d==null?null:Math.round(d)%360;x.dirSrc=d==null?'':'manuel';$('dirPrev').innerHTML=coneSvg(x.dir,64,x.fov)+'<span style="position:absolute;top:1px;font-size:10px;color:var(--mute)">N</span>';$('dirTxt').textContent=x.dir!=null?dirTxt(x.dir)+' · réglée à la main':'Pas de direction.';if(save)touch(x)};
   $('dirR').oninput=e=>setDir(+e.target.value,false);
   $('dirR').onchange=e=>setDir(+e.target.value,true);
   lbSetDir=setDir;
@@ -656,13 +665,13 @@ $('lbX').onclick=()=>$('lb').classList.add('hide');
 document.addEventListener('keydown',e=>{if($('lb').classList.contains('hide'))return;if(e.key==='ArrowLeft')$('lbP').click();if(e.key==='ArrowRight')$('lbN').click();if(e.key==='Escape')$('lbX').click()});
 let tx0=null;$('lbImg').addEventListener('touchstart',e=>{tx0=e.touches[0].clientX},{passive:true});
 $('lbImg').addEventListener('touchend',e=>{if(tx0==null)return;const dx=e.changedTouches[0].clientX-tx0;tx0=null;if(Math.abs(dx)>50)(dx<0?$('lbN'):$('lbP')).click()});
-$('lbInfo').onclick=e=>{const dd=e.target.closest('[data-dir]');if(dd){lbSetDir(+dd.dataset.dir,true);$('dirR').value=dd.dataset.dir;return}const a=e.target.closest('[data-a]')?.dataset.a;const x=lbList[lbI];if(!a||!x)return;const p=placeById(x.placeId);
+$('lbInfo').onclick=e=>{const ff=e.target.closest('[data-f35]');if(ff){const x=lbList[lbI];x.f35=+ff.dataset.f35;x.fov=fovOf(x.f35,x.w,x.h);touch(x);drawLb();return}const dd=e.target.closest('[data-dir]');if(dd){lbSetDir(+dd.dataset.dir,true);$('dirR').value=dd.dataset.dir;return}const a=e.target.closest('[data-a]')?.dataset.a;const x=lbList[lbI];if(!a||!x)return;const p=placeById(x.placeId);
   if(a==='copy')copyText(x.origName);
   if(a==='map'){const ll=x.lat!=null?[x.lat,x.lng]:p?[p.lat,p.lng]:null;if(!ll)return toast('Cette photo n’a pas encore de position.');$('lb').classList.add('hide');showView('map');map.setView(ll,17);if(p)openPlace(p.id)}
   if(a==='place'){$('lb').classList.add('hide');showView('map');openPlace(p.id)}
   if(a==='assoc')pickPlace([x.id],drawLb);
   if(a==='nodir'){lbSetDir(null,true);drawLb()}
-  if(a==='dirmap'){const pos=photoPos(x);if(!pos)return toast('Associe d’abord la photo à un endroit.');$('lb').classList.add('hide');startDirEdit(x,pos)}
+  if(a==='dirmap'){const pos=photoPos(x);if(!pos)return toast('Associe d’abord la photo à un endroit.');const keep=lbList.slice();$('lb').classList.add('hide');startDirEdit(x,pos,()=>openLightbox(keep.length?keep:[x],x.id))}
   if(a==='compass')compassOnce(d=>{lbSetDir(d,true);$('dirR').value=Math.round(d);toast('Direction enregistrée : '+dirTxt(d))});
   if(a==='unlink'&&confirm('Retirer cette photo de « '+(p.name||'cet endroit')+' » ?\nElle reste dans la galerie, sans endroit.')){x.placeId=null;x.upd=now();changed();drawLb();if(openId)openPlace(openId);toast('Photo retirée de l’endroit.')}
   if(a==='remove'){const n=D.photos.length;removePhotos([x.id]);if(D.photos.length<n){lbList=lbList.filter(y=>y.id!==x.id);if(lbI>=lbList.length)lbI=lbList.length-1;drawLb();if(openId)openPlace(openId)}}
@@ -678,25 +687,37 @@ async function compassOnce(cb){
 
 /* Régler la direction directement sur la carte */
 let DE=null;
-function startDirEdit(x,pos){
+function startDirEdit(x,pos,after,info){
+  if(DE)DE.end(false,true);
   showView('map');closeSheetKeep();$('legend').classList.add('hide');
   const c=L.latLng(pos);map.setView(c,Math.max(map.getZoom(),17));
-  let d=x.dir??0;
-  const cone=L.marker(c,{icon:L.divIcon({className:'',html:coneSvg(d,170),iconSize:[170,170],iconAnchor:[85,85]}),interactive:false,zIndexOffset:2000}).addTo(map);
+  let d=x.dir??0,moved=false;
+  const cone=L.marker(c,{icon:L.divIcon({className:'',html:coneSvg(d,170,x.fov),iconSize:[170,170],iconAnchor:[85,85]}),interactive:false,zIndexOffset:2000}).addTo(map);
   const hp=()=>{const p=map.latLngToContainerPoint(c),r=Math.PI/180*d;return map.containerPointToLatLng([p.x+Math.sin(r)*95,p.y-Math.cos(r)*95])};
   const h=L.marker(hp(),{icon:L.divIcon({className:'',html:'<div class="dh"></div>',iconSize:[30,30],iconAnchor:[15,15]}),draggable:true,zIndexOffset:2100}).addTo(map);
-  const upd=ll=>{const p=map.latLngToContainerPoint(c),q=map.latLngToContainerPoint(ll);if(Math.hypot(q.x-p.x,q.y-p.y)<4)return;d=(Math.atan2(q.x-p.x,-(q.y-p.y))*180/Math.PI+360)%360;const el=cone.getElement();if(el)el.innerHTML=coneSvg(d,170);$('dirBarT').textContent='Direction : '+dirTxt(d)};
+  const upd=ll=>{const p=map.latLngToContainerPoint(c),q=map.latLngToContainerPoint(ll);if(Math.hypot(q.x-p.x,q.y-p.y)<4)return;moved=true;d=(Math.atan2(q.x-p.x,-(q.y-p.y))*180/Math.PI+360)%360;const el=cone.getElement();if(el)el.innerHTML=coneSvg(d,170,x.fov);$('dirBarT').textContent='Direction : '+dirTxt(d)};
   h.on('drag',e=>upd(e.target.getLatLng()));h.on('dragend',()=>h.setLatLng(hp()));
   const onClick=e=>{upd(e.latlng);h.setLatLng(hp())};const onZoom=()=>h.setLatLng(hp());
   map.on('click',onClick);map.on('zoomend',onZoom);
-  DE={x,end:save=>{map.off('click',onClick);map.off('zoomend',onZoom);map.removeLayer(cone);map.removeLayer(h);$('dirBar').classList.add('hide');$('legend').classList.remove('hide');
-    if(save){x.dir=Math.round(d)%360;x.dirSrc='manuel';touch(x);toast('Direction enregistrée : '+dirTxt(x.dir))}
-    DE=null;openLightbox(lbList.length?lbList:[x],x.id)}};
-  $('dirBarT').textContent='Direction : '+(x.dir!=null?dirTxt(d):'touche la carte');
+  DE={x,end:(save,silent)=>{map.off('click',onClick);map.off('zoomend',onZoom);map.removeLayer(cone);map.removeLayer(h);$('dirBar').classList.add('hide');$('legend').classList.remove('hide');
+    const ph=D.photos.find(y=>y.id===x.id)||x;
+    if(save&&(moved||ph.dir!=null)){ph.dir=Math.round(d)%360;ph.dirSrc='manuel';touch(ph);toast('Direction enregistrée : '+dirTxt(ph.dir))}
+    DE=null;if(!silent&&after)after(save)}};
+  $('dirBarT').textContent=(info?info+' · ':'')+'Direction : '+(x.dir!=null?dirTxt(d):'touche la carte');
+  $('dirName').textContent=x.origName;$('dirImg').removeAttribute('src');imgUrl(x.thumbId).then(u=>{if(u&&DE&&DE.x===x)$('dirImg').src=u});
+  $('dirOk').textContent=info&&/^Photo (\d+) \/ (\d+)$/.test(info)&&RegExp.$1!==RegExp.$2?'Enregistrer et suivante':'Enregistrer';
   $('dirBar').classList.remove('hide');
 }
 $('dirOk').onclick=()=>DE&&DE.end(true);
 $('dirNo').onclick=()=>DE&&DE.end(false);
+$('dirView').onclick=()=>{if(!DE)return;const x=DE.x;DE.end(true,true);const p=placeById(x.placeId);openLightbox(p?photosOf(p.id):[x],x.id)};
+/* File de photos à orienter, une après l'autre */
+function dirQueue(ids){
+  const q=ids.map(id=>D.photos.find(x=>x.id===id)).filter(x=>x&&photoPos(x));
+  if(!q.length)return;
+  let i=0;const next=()=>{if(i>=q.length){toast('Directions terminées.');return}const x=q[i++];startDirEdit(x,photoPos(x),next,q.length>1?'Photo '+i+' / '+q.length:'')};
+  next();
+}
 
 /* ---------- Recherche ---------- */
 let qT2;
@@ -817,8 +838,14 @@ function showView(v){
   if(v==='set')drawSettings();
 }
 $('nMap').onclick=()=>showView('map');$('nGal').onclick=()=>showView('gal');$('nSet').onclick=()=>showView('set');$('sClose').onclick=()=>showView('map');
+function refreshSheetPhotos(){
+  if(!openId||$('sheet').classList.contains('hide')||!$('shPh'))return;
+  const ph=photosOf(openId),ids=ph.map(x=>x.id+(x.thumbId||'')).join();
+  if($('shPh').dataset.ids===ids)return;
+  $('shPh').dataset.ids=ids;$('shPhN').textContent='Photos ('+ph.length+')';$('shPh').innerHTML=ph.map(x=>thumbHtml(x)).join('');hydrate($('shPh'));
+}
 function refresh(fit){
-  drawMarkers();drawArrows();drawGallery();
+  drawMarkers();drawArrows();drawGallery();refreshSheetPhotos();
   if(fit&&D.places.length&&!me)map.fitBounds(D.places.map(p=>[p.lat,p.lng]),{maxZoom:15,padding:[40,40]});
 }
 
