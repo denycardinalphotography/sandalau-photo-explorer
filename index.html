@@ -61,7 +61,9 @@ button{cursor:pointer;border:0;background:none}
 #tools{position:fixed;z-index:900;right:10px;top:calc(var(--top) + 70px);display:grid;gap:8px}
 .fab{width:48px;height:48px;border-radius:14px;background:var(--nuit);border:1px solid var(--line);color:var(--blanc);font-size:20px;display:grid;place-items:center;box-shadow:0 4px 12px #0006}
 .fab.on{background:var(--or);color:var(--nuit)}
-#legend{position:fixed;z-index:900;left:10px;bottom:calc(var(--bot) + 84px);display:flex;flex-wrap:wrap;gap:6px;max-width:calc(100% - 80px)}
+#legend{position:fixed;z-index:900;left:10px;bottom:calc(var(--bot) + 84px);display:flex;flex-wrap:wrap;gap:6px;max-width:calc(100% - 80px);align-items:center}
+#legend #lgT{font-weight:600}
+.arrow{pointer-events:auto}
 #legend button{display:flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:16px;background:var(--nuit);border:1px solid var(--line);font-size:13px}
 #legend button.off{opacity:.4}
 #legend i{width:10px;height:10px;border-radius:50%}
@@ -198,11 +200,11 @@ h3{font:600 14px Montserrat,sans-serif;color:var(--or);margin:18px 0 8px;letter-
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/exifr@7.1.3/dist/lite.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/exifr@7.1.3/dist/full.umd.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 {
-const VERSION='0.1';
+const VERSION='0.2';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -219,7 +221,7 @@ const STATUS={
   projet:{t:'Projet photographique',c:'#8e5bd6'}
 };
 const RED='#e0453a';
-const CATS=['Architecture','Paysage','Urbain','Patrimoine','Nature','Parc',"Plan d'eau",'Industriel','Pont','Église','Photographie nocturne','Photographie aérienne','Photographie de rue','Autre'];
+const CATS=['Architecture','Paysage','Urbain','Patrimoine','Nature','Parc',"Plan d'eau",'Industriel','Pont','Église','Photographie nocturne','Photographie aérienne','Photographie de rue','Embarcation','Voilier','Bateau','Autre'];
 const KWS=['Hiver','Automne','Été','Printemps','Coucher de soleil','Lever de soleil','Heure bleue','Brouillard','Neige','Reflets','Noir et blanc','Drone'];
 
 /* ---------- Stockage local (cache) ---------- */
@@ -294,6 +296,20 @@ async function loadAll(){
   }catch(e){syncState('err',e.message);toast('Google Drive injoignable pour l’instant : j’affiche la dernière copie de cet appareil.',5000)}
 }
 
+/* Récupère les changements faits sur les autres appareils */
+let pulling=false,lastPull=Date.now();
+async function pull(){
+  if(!cfg.url||!cfg.key||pulling||syncing)return;
+  pulling=true;lastPull=Date.now();
+  try{const j=await api('load');
+    if(j.data&&(j.data.rev||0)!==D.rev){const r=j.data.rev||0;D=merge(D,j.data);D.rev=r;idb.set('data',D);refresh();syncState('ok')}
+  }catch(e){}
+  pulling=false;
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')pull()});
+window.addEventListener('focus',()=>{if(Date.now()-lastPull>5000)pull()});
+setInterval(()=>{if(document.visibilityState==='visible')pull()},60000);
+
 /* ---------- Images (cache + Drive) ---------- */
 const urlCache=new Map(),waiting=new Map();let qT,flushing=false;
 function imgUrl(id){
@@ -358,13 +374,33 @@ function drawMarkers(){
     m.addTo(mk);
   });
 }
+const arL=L.layerGroup().addTo(map);
+const DIRS=['Nord','Nord-Est','Est','Sud-Est','Sud','Sud-Ouest','Ouest','Nord-Ouest'];
+const dirTxt=d=>d==null?'':DIRS[Math.round(((d%360)+360)%360/45)%8]+' ('+Math.round(d)+'°)';
+function coneSvg(d,sz=64){const r=sz/2-2;return `<svg width="${sz}" height="${sz}" viewBox="${-sz/2} ${-sz/2} ${sz} ${sz}" style="overflow:visible">${d==null?'':`<g transform="rotate(${d})"><path d="M0,0 L${-r*0.42},${-r} A${r},${r} 0 0 1 ${r*0.42},${-r} Z" fill="#C6AA75" fill-opacity=".55" stroke="#fff" stroke-width="1.5"/><path d="M0,${-r*0.35} L0,${-r*0.92}" stroke="#142D3E" stroke-width="2.5" stroke-linecap="round"/><path d="M-5,${-r*0.78} L0,${-r*0.95} L5,${-r*0.78}" fill="none" stroke="#142D3E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></g>`}<circle r="5" fill="#C6AA75" stroke="#fff" stroke-width="2"/></svg>`}
+const photoPos=x=>{if(x.lat!=null)return[x.lat,x.lng];const p=placeById(x.placeId);return p?[p.lat,p.lng]:null};
+function drawArrows(){
+  arL.clearLayers();
+  if(map.getZoom()<15)return;
+  D.photos.forEach(x=>{
+    if(x.dir==null&&x.lat==null)return;
+    const p=placeById(x.placeId);if(p&&!visible(p))return;
+    const pos=photoPos(x);if(!pos)return;
+    L.marker(pos,{icon:L.divIcon({className:'arrow',html:coneSvg(x.dir),iconSize:[64,64],iconAnchor:[32,32]}),zIndexOffset:-500,title:x.origName+(x.dir!=null?' — '+dirTxt(x.dir):'')})
+      .on('click',()=>{const l=p?photosOf(p.id):[x];openLightbox(l,x.id)}).addTo(arL);
+  });
+}
+map.on('zoomend',drawArrows);
 function drawLegend(){
   const items=[...Object.entries(STATUS).map(([k,v])=>[k,v.t,v.c]),['haute','Prioritaire',RED]];
-  $('legend').innerHTML=items.map(([k,t,c])=>`<button data-k="${k}" class="${hidden.has(k)?'off':''}" aria-pressed="${!hidden.has(k)}"><i style="background:${c}"></i>${esc(t)}</button>`).join('');
+  const open=legendOpen();
+  $('legend').innerHTML=`<button id="lgT" aria-expanded="${open}">${open?'✕':'●'} Légende</button>`+(open?items.map(([k,t,c])=>`<button data-k="${k}" class="${hidden.has(k)?'off':''}" aria-pressed="${!hidden.has(k)}"><i style="background:${c}"></i>${esc(t)}</button>`).join(''):'');
 }
-$('legend').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.k;hidden.has(k)?hidden.delete(k):hidden.add(k);drawLegend();drawMarkers()};
+function legendOpen(){try{const v=localStorage.getItem('sandalau-legend');return v?v==='1':innerWidth>900}catch(e){return innerWidth>900}}
+$('legend').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='lgT'){try{localStorage.setItem('sandalau-legend',legendOpen()?'0':'1')}catch(e){}drawLegend();return}const k=b.dataset.k;hidden.has(k)?hidden.delete(k):hidden.add(k);drawLegend();drawMarkers()};
 $('bLocate').onclick=()=>{if(me)map.setView([me.lat,me.lng],Math.max(map.getZoom(),16));else{toast('Recherche de ta position…');firstFix=true;startGeo()}};
-function hint(t){$('hint').textContent=t||'';$('hint').classList.toggle('hide',!t)}
+function hint(t){$('hint').textContent=t?t+' (toucher ici pour annuler)':'';$('hint').classList.toggle('hide',!t)}
+$('hint').onclick=()=>{addMode=false;hint('')};
 map.on('click',e=>{if(addMode){addMode=false;hint('');newPlace(e.latlng.lat,e.latlng.lng)}});
 map.on('contextmenu',e=>newPlace(e.latlng.lat,e.latlng.lng));
 
@@ -375,7 +411,7 @@ function newPlace(lat,lng,extra={}){
   if(!p.address)reverse(p);
   return p;
 }
-$('bHere').onclick=()=>{if(!me){toast('Position pas encore trouvée. Touche ◎ ou choisis « Toucher la carte ».');return}newPlace(me.lat,me.lng)};
+$('bHere').onclick=()=>{if(!me){toast('Position pas encore trouvée. Touche ◎ ou choisis « Toucher la carte ».');return}if(me.acc>100&&!confirm('Position imprécise (± '+Math.round(me.acc)+' m). Sur un ordinateur, la position est souvent approximative.\nAjouter quand même ? Tu pourras déplacer le marqueur ensuite.'))return;newPlace(me.lat,me.lng)};
 $('nAdd').onclick=()=>{
   const b=modal(`<h2>Ajouter un endroit</h2>
     <button class="opt" data-a="here">📍 À ma position<small>${me?'Précision ± '+Math.round(me.acc)+' m':'Position pas encore trouvée'}</small></button>
@@ -388,7 +424,7 @@ $('nAdd').onclick=()=>{
     if(a==='addr')$('q').focus();};
 };
 async function reverse(p){
-  try{const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${p.lat}&lon=${p.lng}&accept-language=fr&zoom=18`);const j=await r.json();
+  try{const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&layer=address&lat=${p.lat}&lon=${p.lng}&accept-language=fr&zoom=18`);const j=await r.json();
     const a=j.address||{};const rue=[a.house_number,a.road].filter(Boolean).join(' ');const ville=a.city||a.town||a.village||a.municipality||'';
     p.address=[rue,ville].filter(Boolean).join(', ')||j.display_name||'';
     if(!p.name)p.name=a.road||a.neighbourhood||a.park||ville||'';
@@ -465,32 +501,41 @@ let importTarget=null;
 $('nImp').onclick=()=>{importTarget=null;$('fileImp').click()};
 $('fileImp').onchange=e=>{const f=[...e.target.files];e.target.value='';if(f.length)importFiles(f,importTarget)};
 document.addEventListener('dragover',e=>{e.preventDefault()});
-document.addEventListener('drop',e=>{e.preventDefault();const f=[...(e.dataTransfer?.files||[])];if(f.length)importFiles(f,openId)});
+document.addEventListener('drop',e=>{e.preventDefault();const f=[...(e.dataTransfer?.files||[])];if(!f.length)return;const onMap=!openId&&e.target.closest&&e.target.closest('#map');importFiles(f,openId,onMap?map.mouseEventToLatLng(e):null)});
 function loadImg(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>res([im,u]);im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('format non lu'))};im.src=u})}
 function shrink(im,max,q){return new Promise((res,rej)=>{const s=Math.min(1,max/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.naturalWidth*s));c.height=Math.max(1,Math.round(im.naturalHeight*s));c.getContext('2d').drawImage(im,0,0,c.width,c.height);c.toBlob(b=>b?res(b):rej(new Error('conversion')),'image/jpeg',q)})}
 const toB64=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(String(f.result).split(',')[1]);f.readAsDataURL(b)});
 function nearestPlace(lat,lng,max=75){let best=null,bd=max;D.places.forEach(p=>{const d=hav(lat,lng,p.lat,p.lng);if(d<=bd){bd=d;best=p}});return best}
-async function importFiles(files,placeId){
+const kwOf=m=>{const a=[];const add=v=>{if(v==null)return;(Array.isArray(v)?v:String(v).split(/[;,]/)).forEach(k=>{k=String(k).split('|').pop().trim();if(k&&!a.some(y=>norm(y)===norm(k)))a.push(k)})};add(m.Keywords);add(m.subject);add(m.hierarchicalSubject);return a};
+const dirOf=m=>{for(const k of['GPSImgDirection','GimbalYawDegree','FlightYawDegree','CameraYawDegree']){const v=parseFloat(m[k]);if(isFinite(v))return Math.round(((v%360)+360)%360*10)/10}return null};
+function learnKeywords(list){let added=false;list.forEach(k=>{if(!D.keywords.some(y=>norm(y)===norm(k))){D.keywords.push(k);added=true}});if(added)D.lists_upd=now()}
+function catFromKw(p,kws){if(!p||p.category)return;const c=D.categories.find(c=>kws.some(k=>norm(k)===norm(c)));if(c){p.category=c;p.upd=now()}}
+async function importFiles(files,placeId,dropAt){
   files=files.filter(f=>/^image\//.test(f.type)||/\.(jpe?g|png|heic|heif|webp|tiff?)$/i.test(f.name));
   if(!files.length)return toast('Aucune photo reconnue.');
   if(!cfg.url){$('setup').classList.remove('hide');return}
-  let n=0,dup=0,noGps=[],errs=[],created=[];
+  let n=0,dup=0,noGps=[],errs=[],created=[],dropPlace=null,withDir=0,withKw=0;
   for(let i=0;i<files.length;i++){
     const f=files[i];prog(`Importation ${i+1} / ${files.length} : ${f.name}`,i/files.length);
     if(D.photos.some(x=>x.origName===f.name&&x.size===f.size)){dup++;continue}
     try{
-      let meta={};try{meta=await exifr.parse(f,{gps:true})||{}}catch(e){}
+      let meta={};try{meta=await exifr.parse(f,{tiff:true,exif:true,gps:true,xmp:true,iptc:true,mergeOutput:true})||{}}catch(e){try{meta=await exifr.parse(f,{gps:true})||{}}catch(e2){}}
+      const kws=kwOf(meta),dir=dirOf(meta);
       const[im,u]=await loadImg(f);
-      const full=await shrink(im,800,.82),thumb=await shrink(im,260,.75);URL.revokeObjectURL(u);
+      const full=await shrink(im,1600,.85),thumb=await shrink(im,400,.78);URL.revokeObjectURL(u);
       const id=uid(),r=await api('putPhoto',{id,name:f.name,full:await toB64(full),thumb:await toB64(thumb)});
       idb.set('img:'+r.fullId,full);idb.set('img:'+r.thumbId,thumb);
       const dt=meta.DateTimeOriginal||meta.CreateDate;
-      const x={id,origName:f.name,size:f.size,taken:dt instanceof Date&&!isNaN(dt)?dt.toISOString():'',lat:typeof meta.latitude==='number'?meta.latitude:null,lng:typeof meta.longitude==='number'?meta.longitude:null,placeId:placeId||null,keywords:[],fullId:r.fullId,thumbId:r.thumbId,w:im.naturalWidth,h:im.naturalHeight,added:now(),upd:now()};
+      const x={id,origName:f.name,size:f.size,taken:dt instanceof Date&&!isNaN(dt)?dt.toISOString():'',lat:typeof meta.latitude==='number'?meta.latitude:null,lng:typeof meta.longitude==='number'?meta.longitude:null,placeId:placeId||null,keywords:kws,dir,dirSrc:dir!=null?'photo':'',fullId:r.fullId,thumbId:r.thumbId,w:im.naturalWidth,h:im.naturalHeight,added:now(),upd:now()};
       if(!x.placeId&&x.lat!=null){
         let p=nearestPlace(x.lat,x.lng);
         if(!p){p={id:uid(),name:'',address:'',lat:x.lat,lng:x.lng,category:'',status:'photographie',priority:'normale',description:'',notes:'',ideas:'',keywords:[],created:now(),lastVisit:x.taken?x.taken.slice(0,10):'',upd:now()};D.places.push(p);created.push(p)}
         x.placeId=p.id;
       }
+      if(!x.placeId&&dropAt){if(!dropPlace){dropPlace=nearestPlace(dropAt.lat,dropAt.lng,40);if(!dropPlace){dropPlace={id:uid(),name:'',address:'',lat:dropAt.lat,lng:dropAt.lng,category:'',status:'photographie',priority:'normale',description:'',notes:'',ideas:'',keywords:[],created:now(),lastVisit:x.taken?x.taken.slice(0,10):'',upd:now()};D.places.push(dropPlace);created.push(dropPlace)}}x.placeId=dropPlace.id}
+      if(kws.length){learnKeywords(kws);withKw++}
+      if(dir!=null)withDir++;
+      catFromKw(placeById(x.placeId),kws);
       if(!x.placeId)noGps.push(x.id);
       D.photos.push(x);n++;
       if(n%5===0){idb.set('data',D)}
@@ -500,6 +545,8 @@ async function importFiles(files,placeId){
   let msg=`${n} photo${n>1?'s':''} importée${n>1?'s':''}`;
   if(created.length)msg+=`, ${created.length} nouvel${created.length>1?'s':''} endroit${created.length>1?'s':''}`;
   if(dup)msg+=`, ${dup} déjà présente${dup>1?'s':''}`;
+  if(withDir)msg+=`, ${withDir} avec direction`;
+  if(withKw)msg+=`, ${withKw} avec mots-clés`;
   if(errs.length)msg+=`, ${errs.length} non lue${errs.length>1?'s':''} (${errs.slice(0,3).join(', ')})`;
   toast(msg+'.',6000);
   if(placeId&&openId===placeId)openPlace(placeId);
@@ -518,7 +565,7 @@ function pickPlace(photoIds,done){
   b.onclick=e=>{const t=e.target.closest('button');if(!t)return;
     const apply=pid=>{D.photos.forEach(x=>{if(photoIds.includes(x.id)){x.placeId=pid;x.upd=now()}});changed();done&&done();toast('Photos associées.')};
     if(t.dataset.p){closeModal();apply(t.dataset.p)}
-    if(t.dataset.new){closeModal();showView('map');addMode=true;hint('Touche la carte pour placer le nouvel endroit');
+    if(t.dataset.new){closeModal();$('lb').classList.add('hide');closeSheetKeep();showView('map');addMode=true;hint('Touche la carte pour placer le nouvel endroit');
       const once=ev=>{map.off('click',once);const p=D.places[D.places.length-1];if(p)apply(p.id),openPlace(p.id)};setTimeout(()=>map.on('click',once),0)}
     if(t.dataset.x)closeModal();};
 }
@@ -565,7 +612,7 @@ function kwPicker(ids){
 }
 
 /* ---------- Visionneuse ---------- */
-let lbList=[],lbI=0;
+let lbList=[],lbI=0,lbSetDir=null;
 function openLightbox(list,id){lbList=list;lbI=Math.max(0,list.findIndex(x=>x.id===id));$('lb').classList.remove('hide');drawLb()}
 function drawLb(){
   const x=lbList[lbI];if(!x){$('lb').classList.add('hide');return}
@@ -575,10 +622,24 @@ function drawLb(){
   imgUrl(x.thumbId).then(u=>{if(u&&!im.src)im.src=u});
   imgUrl(x.fullId).then(u=>{if(u&&lbList[lbI]===x)im.src=u});
   $('lbP').classList.toggle('hide',lbI===0);$('lbN').classList.toggle('hide',lbI>=lbList.length-1);
+  const canCompass=typeof DeviceOrientationEvent!=='undefined'&&('ontouchstart' in window);
   $('lbInfo').innerHTML=`<div class="fn">${esc(x.origName)}</div>
     <p class="sub" style="margin:4px 0">${x.taken?'Prise le '+esc(fDate(x.taken))+' · ':''}${p?esc(p.name||'Endroit sans nom'):'Sans endroit'}${x.lat!=null?' · GPS de la photo':''}</p>
-    <div class="row"><button class="btn or" data-a="copy">Copier le nom du fichier</button><button class="btn" data-a="map">Voir sur la carte</button>${p?'<button class="btn" data-a="place">Ouvrir l’endroit</button>':''}<button class="btn" data-a="assoc">${p?'Changer d’endroit':'Associer à un endroit'}</button><button class="btn" data-a="kw">Mots-clés</button></div>
-    ${(x.keywords||[]).length?'<div class="chips">'+x.keywords.map(k=>`<span class="chip on" style="display:inline-flex;align-items:center">${esc(k)}</span>`).join('')+'</div>':''}`;
+    <div class="row"><button class="btn or" data-a="copy">Copier le nom du fichier</button><button class="btn" data-a="map">Voir sur la carte</button>${p?'<button class="btn" data-a="place">Ouvrir l’endroit</button>':''}<button class="btn" data-a="assoc">${p?'Changer d’endroit':'Associer à un endroit'}</button><button class="btn" data-a="kw">Mots-clés</button>${p?'<button class="btn" data-a="unlink">Retirer de cet endroit</button>':''}<button class="btn rouge" data-a="remove">Retirer de SANDALAU</button></div>
+    ${(x.keywords||[]).length?'<div class="chips">'+x.keywords.map(k=>`<span class="chip on" style="display:inline-flex;align-items:center">${esc(k)}</span>`).join('')+'</div>':''}
+    <h3>Direction de la caméra</h3>
+    <div style="display:flex;gap:14px;align-items:center">
+      <div id="dirPrev" style="flex:none;width:72px;height:72px;border-radius:50%;background:var(--nuit2);border:1px solid var(--line);display:grid;place-items:center;position:relative">${coneSvg(x.dir,64)}<span style="position:absolute;top:1px;font-size:10px;color:var(--mute)">N</span></div>
+      <div style="flex:1">
+        <div id="dirTxt" class="sub">${x.dir!=null?esc(dirTxt(x.dir))+(x.dirSrc==='photo'?' · lue dans la photo':' · réglée à la main'):'Pas de direction. Glisse le curseur pour l’indiquer.'}</div>
+        <input id="dirR" type="range" min="0" max="359" step="1" value="${x.dir??0}" aria-label="Direction en degrés" style="width:100%;height:44px;accent-color:#C6AA75">
+        <div class="row" style="margin:4px 0 0">${['N','E','S','O'].map((t,i)=>`<button class="btn" data-dir="${i*90}" style="min-width:44px">${t}</button>`).join('')}${canCompass?'<button class="btn or" data-a="compass">🧭 Pointer avec le téléphone</button>':''}${x.dir!=null?'<button class="btn" data-a="nodir">Effacer</button>':''}</div>
+      </div>
+    </div>`;
+  const setDir=(d,save)=>{x.dir=d==null?null:Math.round(d)%360;x.dirSrc=d==null?'':'manuel';$('dirPrev').innerHTML=coneSvg(x.dir,64)+'<span style="position:absolute;top:1px;font-size:10px;color:var(--mute)">N</span>';$('dirTxt').textContent=x.dir!=null?dirTxt(x.dir)+' · réglée à la main':'Pas de direction.';if(save)touch(x)};
+  $('dirR').oninput=e=>setDir(+e.target.value,false);
+  $('dirR').onchange=e=>setDir(+e.target.value,true);
+  lbSetDir=setDir;
 }
 $('lbP').onclick=()=>{if(lbI>0){lbI--;drawLb()}};
 $('lbN').onclick=()=>{if(lbI<lbList.length-1){lbI++;drawLb()}};
@@ -586,12 +647,24 @@ $('lbX').onclick=()=>$('lb').classList.add('hide');
 document.addEventListener('keydown',e=>{if($('lb').classList.contains('hide'))return;if(e.key==='ArrowLeft')$('lbP').click();if(e.key==='ArrowRight')$('lbN').click();if(e.key==='Escape')$('lbX').click()});
 let tx0=null;$('lbImg').addEventListener('touchstart',e=>{tx0=e.touches[0].clientX},{passive:true});
 $('lbImg').addEventListener('touchend',e=>{if(tx0==null)return;const dx=e.changedTouches[0].clientX-tx0;tx0=null;if(Math.abs(dx)>50)(dx<0?$('lbN'):$('lbP')).click()});
-$('lbInfo').onclick=e=>{const a=e.target.closest('[data-a]')?.dataset.a;const x=lbList[lbI];if(!a||!x)return;const p=placeById(x.placeId);
+$('lbInfo').onclick=e=>{const dd=e.target.closest('[data-dir]');if(dd){lbSetDir(+dd.dataset.dir,true);$('dirR').value=dd.dataset.dir;return}const a=e.target.closest('[data-a]')?.dataset.a;const x=lbList[lbI];if(!a||!x)return;const p=placeById(x.placeId);
   if(a==='copy')copyText(x.origName);
   if(a==='map'){const ll=x.lat!=null?[x.lat,x.lng]:p?[p.lat,p.lng]:null;if(!ll)return toast('Cette photo n’a pas encore de position.');$('lb').classList.add('hide');showView('map');map.setView(ll,17);if(p)openPlace(p.id)}
   if(a==='place'){$('lb').classList.add('hide');showView('map');openPlace(p.id)}
   if(a==='assoc')pickPlace([x.id],drawLb);
+  if(a==='nodir'){lbSetDir(null,true);drawLb()}
+  if(a==='compass')compassOnce(d=>{lbSetDir(d,true);$('dirR').value=Math.round(d);toast('Direction enregistrée : '+dirTxt(d))});
+  if(a==='unlink'&&confirm('Retirer cette photo de « '+(p.name||'cet endroit')+' » ?\nElle reste dans la galerie, sans endroit.')){x.placeId=null;x.upd=now();changed();drawLb();if(openId)openPlace(openId);toast('Photo retirée de l’endroit.')}
+  if(a==='remove'){const n=D.photos.length;removePhotos([x.id]);if(D.photos.length<n){lbList=lbList.filter(y=>y.id!==x.id);if(lbI>=lbList.length)lbI=lbList.length-1;drawLb();if(openId)openPlace(openId)}}
   if(a==='kw'){kwPicker([x.id]);const obs=setInterval(()=>{if($('modal').classList.contains('hide')){clearInterval(obs);drawLb()}},300)}};
+
+async function compassOnce(cb){
+  try{if(typeof DeviceOrientationEvent.requestPermission==='function'){const r=await DeviceOrientationEvent.requestPermission();if(r!=='granted')return toast('Boussole refusée.')}}catch(e){return toast('Boussole non disponible.')}
+  toast('Tiens le téléphone à plat, le haut pointé vers le sujet…',2500);
+  let done=false;const h=ev=>{let d=ev.webkitCompassHeading;if(d==null&&ev.absolute&&ev.alpha!=null)d=360-ev.alpha;if(d==null||done)return;done=true;window.removeEventListener('deviceorientation',h);window.removeEventListener('deviceorientationabsolute',h);cb(d)};
+  window.addEventListener('deviceorientation',h);window.addEventListener('deviceorientationabsolute',h);
+  setTimeout(()=>{if(!done){done=true;window.removeEventListener('deviceorientation',h);window.removeEventListener('deviceorientationabsolute',h);toast('Boussole non disponible sur cet appareil.')}},4000);
+}
 
 /* ---------- Recherche ---------- */
 let qT2;
@@ -624,6 +697,7 @@ $('results').onclick=e=>{const t=e.target.closest('button');if(!t)return;
   if(t.dataset.geo){const[lat,lng]=t.dataset.geo.split(',').map(Number);map.setView([lat,lng],17);
     if(tempMk)map.removeLayer(tempMk);
     tempMk=L.marker([lat,lng],{icon:pinIcon('#ffffff')}).addTo(map).bindPopup(`<b>${esc(t.textContent.replace('🔎','').trim().split(',').slice(0,2).join(','))}</b><br><button class="btn or" style="margin-top:6px" id="addHere">＋ Ajouter cet endroit</button>`).openPopup();
+    tempMk.on('popupclose',()=>{const m=tempMk;setTimeout(()=>{if(m&&tempMk===m){map.removeLayer(m);tempMk=null}},0)});
     setTimeout(()=>{const b=document.getElementById('addHere');if(b)b.onclick=()=>{map.removeLayer(tempMk);tempMk=null;newPlace(lat,lng)}},50)}
 };
 
@@ -668,7 +742,7 @@ const blobOf=async id=>{const u=await imgUrl(id);if(!u)return null;return (await
 async function exportZip(){
   if(typeof JSZip==='undefined')return toast('Module ZIP non chargé, réessaie.');
   const z=new JSZip();z.file('sandalau-donnees.json',JSON.stringify(D,null,1));z.file('endroits.csv','﻿'+placesCsv());z.file('photos.csv','﻿'+photosCsv());
-  z.file('LISEZ-MOI.txt',`Sauvegarde SANDALAU Photo Explorer v${VERSION} du ${today()}.\nPhotos réduites (800 px) dans le dossier photos/. Le nom original de chaque photo est dans photos.csv et sandalau-donnees.json.\nPour restaurer : Réglages > Restaurer une sauvegarde, et choisir ce fichier ZIP.`);
+  z.file('LISEZ-MOI.txt',`Sauvegarde SANDALAU Photo Explorer v${VERSION} du ${today()}.\nPhotos réduites (1600 px) dans le dossier photos/. Le nom original de chaque photo est dans photos.csv et sandalau-donnees.json.\nPour restaurer : Réglages > Restaurer une sauvegarde, et choisir ce fichier ZIP.`);
   let miss=0;
   for(let i=0;i<D.photos.length;i++){prog(`Préparation des photos ${i+1} / ${D.photos.length}`,i/D.photos.length);const b=await blobOf(D.photos[i].fullId);if(b)z.file(zipName(D.photos[i]),b);else miss++}
   prog('Compression…',1);
@@ -686,7 +760,7 @@ $('fileRest').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(
     if(z){const ph=data.photos||[];
       for(let i=0;i<ph.length;i++){const x=ph[i];prog(`Restauration des photos ${i+1} / ${ph.length}`,i/ph.length);
         if(D.photos.some(y=>y.id===x.id))continue;const zf=z.file(zipName(x));if(!zf)continue;
-        try{const full=await zf.async('blob');const[im,u]=await loadImg(full);const thumb=await shrink(im,260,.75);URL.revokeObjectURL(u);
+        try{const full=await zf.async('blob');const[im,u]=await loadImg(full);const thumb=await shrink(im,400,.78);URL.revokeObjectURL(u);
           const r=await api('putPhoto',{id:x.id,name:x.origName,full:await toB64(full),thumb:await toB64(thumb)});x.fullId=r.fullId;x.thumbId=r.thumbId;x.upd=now();}catch(err){}}
       prog(null)}
     const rev=D.rev;D=merge(D,{...data,del:{}});D.rev=rev;changed();drawSettings();toast('Sauvegarde restaurée.',5000);
@@ -712,7 +786,7 @@ function showView(v){
 }
 $('nMap').onclick=()=>showView('map');$('nGal').onclick=()=>showView('gal');$('nSet').onclick=()=>showView('set');$('sClose').onclick=()=>showView('map');
 function refresh(fit){
-  drawMarkers();drawGallery();
+  drawMarkers();drawArrows();drawGallery();
   if(fit&&D.places.length&&!me)map.fitBounds(D.places.map(p=>[p.lat,p.lng]),{maxZoom:15,padding:[40,40]});
 }
 
