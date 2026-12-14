@@ -223,7 +223,7 @@ h3{font:600 14px Montserrat,sans-serif;color:var(--or);margin:18px 0 8px;letter-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 {
-const VERSION='0.5.1';
+const VERSION='0.5.2';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -628,7 +628,7 @@ async function importFiles(files,placeId,dropAt){
     try{
       let meta={};try{meta=await exifr.parse(f,{tiff:true,exif:true,gps:true,xmp:true,iptc:true,mergeOutput:true})||{}}catch(e){try{meta=await exifr.parse(f,{gps:true})||{}}catch(e2){}}
       const kws=kwOf(meta),dir=dirOf(meta),fl=parseFloat(meta.FocalLength)||null,cam=camKey(meta);let f35=Math.round(parseFloat(meta.FocalLengthIn35mmFormat)||0)||null,f35src=f35?'photo':'';
-      if(f35&&fl&&cam&&!crops()[cam]){crops()[cam]=Math.round(f35/fl*10)/10}
+      if(f35&&fl&&cam&&!crops()[cam]){crops()[cam]=Math.round(f35/fl*100)/100}
       if(!f35&&fl&&cam){let c=crops()[cam];if(c==null){c=cropByMake(meta.Make);if(c)crops()[cam]=c}if(c){f35=Math.round(fl*c);f35src='calcul'}}
       const[im,u]=await loadImg(f);
       const full=await shrink(im,1600,.85),thumb=await shrink(im,400,.78);URL.revokeObjectURL(u);
@@ -678,10 +678,19 @@ function lensHtml(x){
   const sel='style="min-height:40px;border-radius:10px;background:var(--nuit2);border:1px solid var(--line);padding:0 8px"';
   return `<div class="lens" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
     <label class="sub">Objectif <select data-lens="fl" ${sel}><option value="">—</option>${list.map(v=>`<option value="${v}" ${+fl===v?'selected':''}>${String(v).replace('.',',')} mm</option>`).join('')}</select></label>
-    <label class="sub">Capteur <select data-lens="crop" ${sel}>${CROPS.map(([v,t,m])=>`<option value="${v}" ${cr===v?'selected':''}>${t} ${m}</option>`).join('')}</select></label>
-    <b style="color:var(--or)">${x.f35?'= '+x.f35+' mm éq.':''}</b></div>`;
+    <label class="sub">Capteur <select data-lens="crop" ${sel}>${cropOptions(x.cam).map(([v,t])=>`<option value="${v}" ${Math.abs(cr-v)<0.01?'selected':''}>${esc(t)}</option>`).join('')}</select></label>
+    <b style="color:var(--or)">${x.f35?'= '+x.f35+' mm éq.':''}</b>
+    ${x.meta&&x.meta.FocalLengthIn35mmFormat&&+x.meta.FocalLengthIn35mmFormat!==x.f35?`<button type="button" class="btn" data-lens="meta">↺ Focale de la photo (${esc(x.meta.FocalLengthIn35mmFormat)} mm éq.)</button>`:''}</div>`;
+}
+function cropOptions(cam){
+  const o=CROPS.map(([v,t,m])=>[v,t+' '+m]),seen=new Set(CROPS.map(c=>c[0]));
+  const add=(c,v)=>{v=+v;if(!v||[...seen].some(s=>Math.abs(s-v)<0.01))return;seen.add(v);o.push([v,c+' × '+String(v).replace('.',',')])};
+  if(cam&&crops()[cam])add(cam,crops()[cam]);
+  Object.entries(crops()).forEach(([c,v])=>add(c,v));
+  return o.sort((a,b)=>a[0]-b[0]);
 }
 function lensChange(x,el){
+  if(el.dataset.lens==='meta'){const ph=D.photos.find(y=>y.id===x.id)||x,m=ph.meta||{};ph.f35=Math.round(+m.FocalLengthIn35mmFormat);ph.fl=+m.FocalLength||ph.fl;ph.crop=ph.fl?Math.round(ph.f35/ph.fl*100)/100:ph.crop;ph.f35src='photo';ph.fov=fovOf(ph.f35,ph.w,ph.h);if(ph!==x)Object.assign(x,{f35:ph.f35,fl:ph.fl,crop:ph.crop,fov:ph.fov,f35src:'photo'});touch(ph);return ph}
   const box=el.closest('.lens'),fl=parseFloat(box.querySelector('[data-lens=fl]').value),cr=parseFloat(box.querySelector('[data-lens=crop]').value);
   const ph=D.photos.find(y=>y.id===x.id)||x;
   if(!fl){ph.f35=null;ph.fov=null;ph.fl=null}else{ph.fl=fl;ph.crop=cr;ph.f35=Math.round(fl*cr);ph.fov=fovOf(ph.f35,ph.w,ph.h)}
@@ -705,7 +714,7 @@ async function rereadMeta(x,f){
   let meta={};try{meta=await exifr.parse(f,{tiff:true,exif:true,gps:true,xmp:true,iptc:true,mergeOutput:true})||{}}catch(e){}
   const ph=D.photos.find(y=>y.id===x.id)||x;ph.meta=pickMeta(meta);
   const fl=parseFloat(meta.FocalLength)||null,cam=camKey(meta);ph.fl=fl;ph.cam=cam;
-  if(ph.f35src!=='manuel'){let f35=Math.round(parseFloat(meta.FocalLengthIn35mmFormat)||0)||null,src=f35?'photo':'';if(f35&&fl&&cam&&!crops()[cam])crops()[cam]=Math.round(f35/fl*10)/10;if(!f35&&fl&&cam){let c=crops()[cam];if(c==null){c=cropByMake(meta.Make);if(c)crops()[cam]=c}if(c==null){c=await askCrop(cam);if(c)crops()[cam]=c}if(c){f35=Math.round(fl*c);src='calcul'}}if(f35){ph.f35=f35;ph.f35src=src;ph.fov=fovOf(f35,ph.w,ph.h)}}
+  if(ph.f35src!=='manuel'){let f35=Math.round(parseFloat(meta.FocalLengthIn35mmFormat)||0)||null,src=f35?'photo':'';if(f35&&fl&&cam&&!crops()[cam])crops()[cam]=Math.round(f35/fl*100)/100;if(!f35&&fl&&cam){let c=crops()[cam];if(c==null){c=cropByMake(meta.Make);if(c)crops()[cam]=c}if(c==null){c=await askCrop(cam);if(c)crops()[cam]=c}if(c){f35=Math.round(fl*c);src='calcul'}}if(f35){ph.f35=f35;ph.f35src=src;ph.fov=fovOf(f35,ph.w,ph.h)}}
   const d=dirOf(meta);if(d!=null&&ph.dirSrc!=='manuel'){ph.dir=d;ph.dirSrc='photo'}
   const dt=meta.DateTimeOriginal||meta.CreateDate;if(dt instanceof Date&&!isNaN(dt))ph.taken=dt.toISOString();
   const kws=kwOf(meta);if(kws.length){ph.keywords=[...new Set([...(ph.keywords||[]),...kws])];learnKeywords(kws);catFromKw(placeById(ph.placeId),kws);kwToPlace(placeById(ph.placeId),kws)}
@@ -807,7 +816,7 @@ function drawLb(){
       </div>
     </div>`;
   $('lbInfo').insertAdjacentHTML('beforeend',`<h3>Champ de vision de l'objectif</h3><p class="sub" id="fovTxt" style="margin:0 0 6px">${esc(lensTxt(x))}</p>${lensHtml(x)}`);
-  $('lbInfo').querySelectorAll('[data-lens]').forEach(s=>s.onchange=()=>{lensChange(x,s);drawLb()});
+  $('lbInfo').querySelectorAll('[data-lens]').forEach(s=>{const h=()=>{lensChange(x,s);drawLb()};s.tagName==='BUTTON'?s.onclick=h:s.onchange=h});
   const setDir=(d,save)=>{x.dir=d==null?null:Math.round(d)%360;x.dirSrc=d==null?'':'manuel';$('dirPrev').innerHTML=coneSvg(x.dir,64,x.fov)+'<span style="position:absolute;top:1px;font-size:10px;color:var(--mute)">N</span>';$('dirTxt').textContent=x.dir!=null?dirTxt(x.dir)+' · réglée à la main':'Pas de direction.';if(save)touch(x)};
   $('dirR').oninput=e=>setDir(+e.target.value,false);
   $('dirR').onchange=e=>setDir(+e.target.value,true);
@@ -870,7 +879,7 @@ function startDirEdit(x,pos,after,info){
     if(save&&(moved||ph.dir!=null)){ph.dir=Math.round(d)%360;ph.dirSrc='manuel';touch(ph);toast('Direction enregistrée : '+dirTxt(ph.dir))}
     DE=null;if(!silent&&after)after(save)}};
   $('dirBarT').textContent=(info?info+' · ':'')+'Direction : '+(x.dir!=null?dirTxt(d):'touche la carte');
-  const drawMm=()=>{$('dirMm').innerHTML=lensHtml(x);$('dirMm').querySelectorAll('[data-lens]').forEach(s=>s.onchange=()=>{lensChange(x,s);drawMm();$('dirName').textContent=x.origName+(x.f35?' · '+x.f35+' mm éq.':'');const el=cone.getElement();if(el)el.innerHTML=coneSvg(d,170,x.fov,x.f35)})};
+  const drawMm=()=>{$('dirMm').innerHTML=lensHtml(x);$('dirMm').querySelectorAll('[data-lens]').forEach(s=>s[s.tagName==='BUTTON'?'onclick':'onchange']=()=>{lensChange(x,s);drawMm();$('dirName').textContent=x.origName+(x.f35?' · '+x.f35+' mm éq.':'');const el=cone.getElement();if(el)el.innerHTML=coneSvg(d,170,x.fov,x.f35)})};
   drawMm();
   $('dirView').classList.toggle('hide',!!x.onSave);$('dirMeta').classList.toggle('hide',!!x.onSave);
   $('dirMeta').onclick=()=>showMeta(D.photos.find(y=>y.id===x.id)||x,()=>{const ph=D.photos.find(y=>y.id===x.id);if(ph)Object.assign(x,{fl:ph.fl,crop:ph.crop,f35:ph.f35,fov:ph.fov,f35src:ph.f35src,cam:ph.cam,meta:ph.meta});drawMm();$('dirName').textContent=x.origName+(x.f35?' · '+x.f35+' mm éq.':'');const el=cone.getElement();if(el)el.innerHTML=coneSvg(d,170,x.fov,x.f35)});
@@ -943,7 +952,7 @@ function drawSettings(){
   <h3>Relire les métadonnées</h3><p class="sub">Pour les photos importées avant la version 0.3.5 : choisis les fichiers originaux (même nom), et SANDALAU relit leur focale, leur appareil, leur direction et leurs mots-clés. Les fichiers ne sont pas modifiés.</p>
   <div class="row"><label class="btn" style="cursor:pointer">Choisir les fichiers originaux<input type="file" accept="image/*" multiple hidden id="reMany"></label></div>
   <h3>Mes appareils</h3>
-  ${Object.keys(crops()).length?Object.entries(crops()).sort().map(([c,k])=>`<div style="margin:0 0 10px"><div>${esc(c)}</div><div class="chips" style="margin:4px 0">${CROPS.map(([v,t,m])=>`<button type="button" class="chip ${k===v?'on':''}" data-cam="${esc(c)}" data-ck="${v}">${t} ${m}</button>`).join('')}</div></div>`).join(''):'<p class="sub">Les appareils apparaîtront ici au fil des importations.</p>'}
+  ${Object.keys(crops()).length?Object.entries(crops()).sort().map(([c,k])=>`<div style="margin:0 0 10px"><div>${esc(c)}</div><div class="chips" style="margin:4px 0">${CROPS.map(([v,t,m])=>`<button type="button" class="chip ${k===v?'on':''}" data-cam="${esc(c)}" data-ck="${v}">${t} ${m}</button>`).join('')}${CROPS.some(([v])=>v===k)?'':`<span class="chip on" style="display:inline-flex;align-items:center">Facteur lu dans les photos × ${String(k).replace('.',',')}</span>`}</div></div>`).join(''):'<p class="sub">Les appareils apparaîtront ici au fil des importations.</p>'}
   <h3>Catégories</h3><p class="sub">Une par ligne.</p>
   <label class="f"><textarea id="sCats" rows="8">${esc(D.categories.join('\n'))}</textarea></label>
   <h3>Mots-clés</h3><p class="sub">Un par ligne.</p>
