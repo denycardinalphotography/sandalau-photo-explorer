@@ -215,7 +215,7 @@ h3{font:600 14px Montserrat,sans-serif;color:var(--or);margin:18px 0 8px;letter-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 {
-const VERSION='0.3.5';
+const VERSION='0.3.7';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -578,6 +578,25 @@ async function importFiles(files,placeId,dropAt){
   (async()=>{for(const p of created){await reverse(p);await new Promise(r=>setTimeout(r,1100))}})();
 }
 
+/* ---------- Choix de la focale (listes déroulantes) ---------- */
+const FL_LIST=[7,7.5,8,9,10,11,12,14,15,16,17,18,20,21,23,24,25,27,28,30,33,35,40,42.5,45,50,55,56,58,60,70,75,80,85,90,100,105,120,135,150,180,200,250,300,400,500,600,800];
+function lensHtml(x){
+  const cr=x.crop??(x.cam?crops()[x.cam]:null)??2;
+  let fl=x.fl??(x.f35?Math.round(x.f35/cr*10)/10:'');
+  const list=FL_LIST.includes(+fl)||fl===''?FL_LIST:[...FL_LIST,+fl].sort((a,b)=>a-b);
+  const sel='style="min-height:40px;border-radius:10px;background:var(--nuit2);border:1px solid var(--line);padding:0 8px"';
+  return `<div class="lens" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+    <label class="sub">Objectif <select data-lens="fl" ${sel}><option value="">—</option>${list.map(v=>`<option value="${v}" ${+fl===v?'selected':''}>${String(v).replace('.',',')} mm</option>`).join('')}</select></label>
+    <label class="sub">Capteur <select data-lens="crop" ${sel}>${CROPS.map(([v,t,m])=>`<option value="${v}" ${cr===v?'selected':''}>${t} ${m}</option>`).join('')}</select></label>
+    <b style="color:var(--or)">${x.f35?'= '+x.f35+' mm éq.':''}</b></div>`;
+}
+function lensChange(x,el){
+  const box=el.closest('.lens'),fl=parseFloat(box.querySelector('[data-lens=fl]').value),cr=parseFloat(box.querySelector('[data-lens=crop]').value);
+  const ph=D.photos.find(y=>y.id===x.id)||x;
+  if(!fl){ph.f35=null;ph.fov=null;ph.fl=null}else{ph.fl=fl;ph.crop=cr;ph.f35=Math.round(fl*cr);ph.fov=fovOf(ph.f35,ph.w,ph.h)}
+  ph.f35src='manuel';if(ph!==x)Object.assign(x,{fl:ph.fl,crop:ph.crop,f35:ph.f35,fov:ph.fov,f35src:'manuel'});touch(ph);return ph;
+}
+
 /* ---------- Métadonnées ---------- */
 const META=[['Make','Marque'],['Model','Appareil'],['LensMake','Marque de l’objectif'],['LensModel','Objectif'],['FocalLength','Focale réelle (mm)'],['FocalLengthIn35mmFormat','Focale éq. 35 mm'],['FNumber','Ouverture (f/)'],['ExposureTime','Vitesse'],['ISO','ISO'],['ExposureCompensation','Correction d’exposition'],['DateTimeOriginal','Prise de vue'],['GPSImgDirection','Direction (°)'],['GPSAltitude','Altitude (m)'],['latitude','Latitude'],['longitude','Longitude'],['ExifImageWidth','Largeur originale'],['ExifImageHeight','Hauteur originale'],['Software','Logiciel'],['Artist','Auteur'],['Copyright','Droits']];
 function pickMeta(m){const o={};META.forEach(([k])=>{let v=m[k];if(v==null||v==='')return;if(v instanceof Date)v=isNaN(v)?null:v.toISOString();else if(typeof v==='number')v=Math.round(v*100000)/100000;else if(typeof v!=='string')v=String(v);if(v!=null)o[k]=v});const kw=kwOf(m);if(kw.length)o.Keywords=kw.join(', ');return o}
@@ -696,7 +715,8 @@ function drawLb(){
         <div class="row" style="margin:4px 0 0"><button class="btn or" data-a="dirmap">🗺 Régler sur la carte</button>${['N','E','S','O'].map((t,i)=>`<button class="btn" data-dir="${i*90}" style="min-width:44px">${t}</button>`).join('')}${canCompass?'<button class="btn or" data-a="compass">🧭 Pointer avec le téléphone</button>':''}${x.dir!=null?'<button class="btn" data-a="nodir">Effacer</button>':''}</div>
       </div>
     </div>`;
-  $('lbInfo').insertAdjacentHTML('beforeend',`<h3>Champ de vision de l'objectif</h3><p class="sub" id="fovTxt" style="margin:0 0 6px">${esc(lensTxt(x))}</p><div class="chips">${[[16,'Ultra grand-angle 16'],[24,'Grand-angle 24'],[35,'35'],[50,'Normal 50'],[85,'85'],[135,'Télé 135'],[200,'Télé 200'],[400,'400']].map(([f,t])=>`<button type="button" class="chip ${x.f35===f?'on':''}" data-f35="${f}">${t} mm</button>`).join('')}</div>`);
+  $('lbInfo').insertAdjacentHTML('beforeend',`<h3>Champ de vision de l'objectif</h3><p class="sub" id="fovTxt" style="margin:0 0 6px">${esc(lensTxt(x))}</p>${lensHtml(x)}`);
+  $('lbInfo').querySelectorAll('[data-lens]').forEach(s=>s.onchange=()=>{lensChange(x,s);drawLb()});
   const setDir=(d,save)=>{x.dir=d==null?null:Math.round(d)%360;x.dirSrc=d==null?'':'manuel';$('dirPrev').innerHTML=coneSvg(x.dir,64,x.fov)+'<span style="position:absolute;top:1px;font-size:10px;color:var(--mute)">N</span>';$('dirTxt').textContent=x.dir!=null?dirTxt(x.dir)+' · réglée à la main':'Pas de direction.';if(save)touch(x)};
   $('dirR').oninput=e=>setDir(+e.target.value,false);
   $('dirR').onchange=e=>setDir(+e.target.value,true);
@@ -705,6 +725,14 @@ function drawLb(){
 $('lbP').onclick=()=>{if(lbI>0){lbI--;drawLb()}};
 $('lbN').onclick=()=>{if(lbI<lbList.length-1){lbI++;drawLb()}};
 $('lbX').onclick=()=>{$('lb').classList.add('hide');if(DE)$('dirBar').classList.remove('hide')};
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape'||DE||!$('lb').classList.contains('hide'))return;
+  if(!$('modal').classList.contains('hide')){closeModal();return}
+  if(!$('results').classList.contains('hide')){$('results').classList.add('hide');$('q').blur();return}
+  if(!$('set').classList.contains('hide')||!$('gal').classList.contains('hide')){showView('map');return}
+  if(!$('sheet').classList.contains('hide')){closeSheet();return}
+  if(addMode){addMode=false;hint('')}
+});
 document.addEventListener('keydown',e=>{if(DE&&$('lb').classList.contains('hide')&&$('modal').classList.contains('hide')){if(e.key==='Escape'){e.preventDefault();DE.end(false)}if(e.key==='Enter'&&!/INPUT|TEXTAREA|BUTTON/.test(document.activeElement.tagName)){e.preventDefault();DE.end(true)}return}if($('lb').classList.contains('hide'))return;if(e.key==='ArrowLeft')$('lbP').click();if(e.key==='ArrowRight')$('lbN').click();if(e.key==='Escape')$('lbX').click()});
 let tx0=null;$('lbImg').addEventListener('touchstart',e=>{tx0=e.touches[0].clientX},{passive:true});
 $('lbImg').addEventListener('touchend',e=>{if(tx0==null)return;const dx=e.changedTouches[0].clientX-tx0;tx0=null;if(Math.abs(dx)>50)(dx<0?$('lbN'):$('lbP')).click()});
@@ -749,9 +777,8 @@ function startDirEdit(x,pos,after,info){
     if(save&&(moved||ph.dir!=null)){ph.dir=Math.round(d)%360;ph.dirSrc='manuel';touch(ph);toast('Direction enregistrée : '+dirTxt(ph.dir))}
     DE=null;if(!silent&&after)after(save)}};
   $('dirBarT').textContent=(info?info+' · ':'')+'Direction : '+(x.dir!=null?dirTxt(d):'touche la carte');
-  const drawMm=()=>{$('dirMm').innerHTML='<span class="sub" style="align-self:center">Focale :</span>'+[16,24,35,50,85,135,200,400].map(f=>`<button type="button" class="chip ${x.f35===f?'on':''}" data-mm="${f}">${f} mm</button>`).join('')};
+  const drawMm=()=>{$('dirMm').innerHTML=lensHtml(x);$('dirMm').querySelectorAll('[data-lens]').forEach(s=>s.onchange=()=>{lensChange(x,s);drawMm();$('dirName').textContent=x.origName+(x.f35?' · '+x.f35+' mm éq.':'');const el=cone.getElement();if(el)el.innerHTML=coneSvg(d,170,x.fov,x.f35)})};
   drawMm();
-  $('dirMm').onclick=e=>{const b=e.target.closest('[data-mm]');if(!b)return;const ph=D.photos.find(y=>y.id===x.id)||x;ph.f35=x.f35=+b.dataset.mm;ph.f35src='manuel';ph.fov=x.fov=fovOf(ph.f35,ph.w,ph.h);touch(ph);drawMm();$('dirName').textContent=x.origName+' · '+x.f35+' mm';const el=cone.getElement();if(el)el.innerHTML=coneSvg(d,170,x.fov,x.f35)};
   $('dirName').textContent=x.origName+(x.f35?' · '+x.f35+' mm':' · focale inconnue, choisis-la ci-dessous');$('dirImg').removeAttribute('src');imgUrl(x.thumbId).then(u=>{if(u&&DE&&DE.x===x)$('dirImg').src=u});
   $('dirOk').textContent=info&&/^Photo (\d+) \/ (\d+)$/.test(info)&&RegExp.$1!==RegExp.$2?'Enregistrer et suivante':'Enregistrer';
   $('dirBar').classList.remove('hide');
