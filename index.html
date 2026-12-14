@@ -77,6 +77,13 @@ button{cursor:pointer;border:0;background:none}
 </div>
 <div id="legend"></div>
 <div id="hint" class="hide"></div>
+<style>
+#dirBar{position:fixed;z-index:1260;left:10px;right:10px;bottom:calc(var(--bot) + 84px);background:var(--nuit);border:1px solid var(--or);border-radius:16px;padding:12px 14px;box-shadow:0 8px 24px #0008;display:flex;flex-wrap:wrap;gap:8px;align-items:center;max-width:620px;margin:0 auto}
+#dirBar b{flex:1 1 100%;font:600 16px Inter;color:var(--blanc)}
+#dirBar small{flex:1 1 100%;color:var(--mute);font-size:13px}
+.dh{width:30px;height:30px;border-radius:50%;background:var(--or);border:3px solid #fff;box-shadow:0 2px 8px #0009}
+</style>
+<div id="dirBar" class="hide"><b id="dirBarT"></b><small>Glisse le rond doré, ou touche la carte là où pointait la caméra.</small><button class="btn or" id="dirOk">Enregistrer</button><button class="btn" id="dirNo">Annuler</button></div>
 
 <style>
 #nav{position:fixed;z-index:1250;left:0;right:0;bottom:0;padding:6px 6px calc(var(--bot) + 6px);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--nuit);border-top:1px solid var(--line)}
@@ -206,7 +213,7 @@ h3{font:600 14px Montserrat,sans-serif;color:var(--or);margin:18px 0 8px;letter-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 {
-const VERSION='0.2.1';
+const VERSION='0.2.2';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -404,7 +411,7 @@ $('bLocate').onclick=()=>{if(me)map.setView([me.lat,me.lng],Math.max(map.getZoom
 function hint(t){$('hint').textContent=t?t+' (toucher ici pour annuler)':'';$('hint').classList.toggle('hide',!t)}
 $('hint').onclick=()=>{addMode=false;hint('')};
 map.on('click',e=>{if(addMode){addMode=false;hint('');newPlace(e.latlng.lat,e.latlng.lng)}});
-map.on('contextmenu',e=>newPlace(e.latlng.lat,e.latlng.lng));
+map.on('contextmenu',e=>{if(!DE)newPlace(e.latlng.lat,e.latlng.lng)});
 
 /* ---------- Endroits ---------- */
 function newPlace(lat,lng,extra={}){
@@ -635,7 +642,7 @@ function drawLb(){
       <div style="flex:1">
         <div id="dirTxt" class="sub">${x.dir!=null?esc(dirTxt(x.dir))+(x.dirSrc==='photo'?' · lue dans la photo':' · réglée à la main'):'Pas de direction. Glisse le curseur pour l’indiquer.'}</div>
         <input id="dirR" type="range" min="0" max="359" step="1" value="${x.dir??0}" aria-label="Direction en degrés" style="width:100%;height:44px;accent-color:#C6AA75">
-        <div class="row" style="margin:4px 0 0">${['N','E','S','O'].map((t,i)=>`<button class="btn" data-dir="${i*90}" style="min-width:44px">${t}</button>`).join('')}${canCompass?'<button class="btn or" data-a="compass">🧭 Pointer avec le téléphone</button>':''}${x.dir!=null?'<button class="btn" data-a="nodir">Effacer</button>':''}</div>
+        <div class="row" style="margin:4px 0 0"><button class="btn or" data-a="dirmap">🗺 Régler sur la carte</button>${['N','E','S','O'].map((t,i)=>`<button class="btn" data-dir="${i*90}" style="min-width:44px">${t}</button>`).join('')}${canCompass?'<button class="btn or" data-a="compass">🧭 Pointer avec le téléphone</button>':''}${x.dir!=null?'<button class="btn" data-a="nodir">Effacer</button>':''}</div>
       </div>
     </div>`;
   const setDir=(d,save)=>{x.dir=d==null?null:Math.round(d)%360;x.dirSrc=d==null?'':'manuel';$('dirPrev').innerHTML=coneSvg(x.dir,64)+'<span style="position:absolute;top:1px;font-size:10px;color:var(--mute)">N</span>';$('dirTxt').textContent=x.dir!=null?dirTxt(x.dir)+' · réglée à la main':'Pas de direction.';if(save)touch(x)};
@@ -655,6 +662,7 @@ $('lbInfo').onclick=e=>{const dd=e.target.closest('[data-dir]');if(dd){lbSetDir(
   if(a==='place'){$('lb').classList.add('hide');showView('map');openPlace(p.id)}
   if(a==='assoc')pickPlace([x.id],drawLb);
   if(a==='nodir'){lbSetDir(null,true);drawLb()}
+  if(a==='dirmap'){const pos=photoPos(x);if(!pos)return toast('Associe d’abord la photo à un endroit.');$('lb').classList.add('hide');startDirEdit(x,pos)}
   if(a==='compass')compassOnce(d=>{lbSetDir(d,true);$('dirR').value=Math.round(d);toast('Direction enregistrée : '+dirTxt(d))});
   if(a==='unlink'&&confirm('Retirer cette photo de « '+(p.name||'cet endroit')+' » ?\nElle reste dans la galerie, sans endroit.')){x.placeId=null;x.upd=now();changed();drawLb();if(openId)openPlace(openId);toast('Photo retirée de l’endroit.')}
   if(a==='remove'){const n=D.photos.length;removePhotos([x.id]);if(D.photos.length<n){lbList=lbList.filter(y=>y.id!==x.id);if(lbI>=lbList.length)lbI=lbList.length-1;drawLb();if(openId)openPlace(openId)}}
@@ -667,6 +675,28 @@ async function compassOnce(cb){
   window.addEventListener('deviceorientation',h);window.addEventListener('deviceorientationabsolute',h);
   setTimeout(()=>{if(!done){done=true;window.removeEventListener('deviceorientation',h);window.removeEventListener('deviceorientationabsolute',h);toast('Boussole non disponible sur cet appareil.')}},4000);
 }
+
+/* Régler la direction directement sur la carte */
+let DE=null;
+function startDirEdit(x,pos){
+  showView('map');closeSheetKeep();$('legend').classList.add('hide');
+  const c=L.latLng(pos);map.setView(c,Math.max(map.getZoom(),17));
+  let d=x.dir??0;
+  const cone=L.marker(c,{icon:L.divIcon({className:'',html:coneSvg(d,170),iconSize:[170,170],iconAnchor:[85,85]}),interactive:false,zIndexOffset:2000}).addTo(map);
+  const hp=()=>{const p=map.latLngToContainerPoint(c),r=Math.PI/180*d;return map.containerPointToLatLng([p.x+Math.sin(r)*95,p.y-Math.cos(r)*95])};
+  const h=L.marker(hp(),{icon:L.divIcon({className:'',html:'<div class="dh"></div>',iconSize:[30,30],iconAnchor:[15,15]}),draggable:true,zIndexOffset:2100}).addTo(map);
+  const upd=ll=>{const p=map.latLngToContainerPoint(c),q=map.latLngToContainerPoint(ll);if(Math.hypot(q.x-p.x,q.y-p.y)<4)return;d=(Math.atan2(q.x-p.x,-(q.y-p.y))*180/Math.PI+360)%360;const el=cone.getElement();if(el)el.innerHTML=coneSvg(d,170);$('dirBarT').textContent='Direction : '+dirTxt(d)};
+  h.on('drag',e=>upd(e.target.getLatLng()));h.on('dragend',()=>h.setLatLng(hp()));
+  const onClick=e=>{upd(e.latlng);h.setLatLng(hp())};const onZoom=()=>h.setLatLng(hp());
+  map.on('click',onClick);map.on('zoomend',onZoom);
+  DE={x,end:save=>{map.off('click',onClick);map.off('zoomend',onZoom);map.removeLayer(cone);map.removeLayer(h);$('dirBar').classList.add('hide');$('legend').classList.remove('hide');
+    if(save){x.dir=Math.round(d)%360;x.dirSrc='manuel';touch(x);toast('Direction enregistrée : '+dirTxt(x.dir))}
+    DE=null;openLightbox(lbList.length?lbList:[x],x.id)}};
+  $('dirBarT').textContent='Direction : '+(x.dir!=null?dirTxt(d):'touche la carte');
+  $('dirBar').classList.remove('hide');
+}
+$('dirOk').onclick=()=>DE&&DE.end(true);
+$('dirNo').onclick=()=>DE&&DE.end(false);
 
 /* ---------- Recherche ---------- */
 let qT2;
