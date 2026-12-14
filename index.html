@@ -223,7 +223,7 @@ h3{font:600 14px Montserrat,sans-serif;color:var(--or);margin:18px 0 8px;letter-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 {
-const VERSION='0.4';
+const VERSION='0.4.1';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -521,6 +521,9 @@ function openPlace(id,isNew){
       <a class="btn or" href="https://www.google.com/maps/dir/?api=1&destination=${ll}" target="_blank" rel="noopener">Google Maps</a>
       <button class="btn" data-a="visit">Visité aujourd'hui</button>
     </div>
+    <div class="row" style="margin-top:0">
+      <button class="btn" data-a="move">✥ Déplacer sur la carte</button><button class="btn" data-a="addr">Trouver l'adresse</button><button class="btn" data-a="center">Centrer la carte</button>
+    </div>
     <label class="f">Nom de l'endroit<input data-f="name" value="${esc(p.name)}" placeholder="ex. Vieux canal, pont Larocque"></label>
     <h3>Statut</h3>
     <div class="chips stat">${Object.entries(STATUS).map(([k,v])=>`<button type="button" class="chip ${p.status===k?'on':''}" data-st="${k}"><i style="background:${v.c}"></i>${v.t}</button>`).join('')}
@@ -541,7 +544,7 @@ function openPlace(id,isNew){
     <label class="f">Notes personnelles<textarea data-f="notes">${esc(p.notes)}</textarea></label>
     <label class="f">Adresse<input data-f="address" value="${esc(p.address)}"></label>
     <p class="sub">GPS : ${p.lat.toFixed(6)}, ${p.lng.toFixed(6)} · Créé le ${fDate(p.created)}</p>
-    <div class="row"><button class="btn" data-a="move">✥ Déplacer sur la carte</button><button class="btn" data-a="addr">Trouver l'adresse</button><button class="btn" data-a="center">Centrer la carte</button><button class="btn rouge" data-a="del">Supprimer l'endroit</button></div>
+    <div class="row"><button class="btn rouge" data-a="del">Supprimer l'endroit</button></div>
   </div>`;
   s.classList.remove('hide');hydrate(s);
   if(!isNew)map.panTo([p.lat,p.lng],{animate:true});
