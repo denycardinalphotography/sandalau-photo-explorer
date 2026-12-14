@@ -85,7 +85,7 @@ button{cursor:pointer;border:0;background:none}
 #dirMm .chip{min-height:32px;padding:0 10px;font-size:13px}
 .dh{width:30px;height:30px;border-radius:50%;background:var(--or);border:3px solid #fff;box-shadow:0 2px 8px #0009}
 </style>
-<div id="dirBar" class="hide"><div style="display:flex;gap:10px;align-items:center;flex:1 1 100%"><img id="dirImg" alt="" style="width:56px;height:56px;border-radius:8px;object-fit:cover;background:var(--nuit2);flex:none"><div style="min-width:0"><b id="dirBarT"></b><div id="dirName" class="sub" style="overflow-wrap:anywhere"></div></div></div><small>Glisse le rond doré, ou touche la carte là où pointait la caméra.</small><div id="dirMm" class="chips" style="flex:1 1 100%;margin:0"></div><button class="btn or" id="dirOk">Enregistrer</button><button class="btn" id="dirView">Voir la photo</button><button class="btn" id="dirNo">Annuler</button></div>
+<div id="dirBar" class="hide"><div style="display:flex;gap:10px;align-items:center;flex:1 1 100%"><img id="dirImg" alt="" style="width:56px;height:56px;border-radius:8px;object-fit:cover;background:var(--nuit2);flex:none"><div style="min-width:0"><b id="dirBarT"></b><div id="dirName" class="sub" style="overflow-wrap:anywhere"></div></div></div><small>Glisse le rond doré, ou touche la carte là où pointait la caméra.</small><div id="dirMm" class="chips" style="flex:1 1 100%;margin:0"></div><button class="btn or" id="dirOk">Enregistrer</button><button class="btn" id="dirView">Voir la photo</button><button class="btn" id="dirMeta">ℹ Métadonnées</button><button class="btn" id="dirNo">Annuler</button></div>
 
 <style>
 #nav{position:fixed;z-index:1250;left:0;right:0;bottom:0;padding:6px 6px calc(var(--bot) + 6px);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--nuit);border-top:1px solid var(--line)}
@@ -215,7 +215,7 @@ h3{font:600 14px Montserrat,sans-serif;color:var(--or);margin:18px 0 8px;letter-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 {
-const VERSION='0.3.7';
+const VERSION='0.3.8';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -601,14 +601,14 @@ function lensChange(x,el){
 const META=[['Make','Marque'],['Model','Appareil'],['LensMake','Marque de l’objectif'],['LensModel','Objectif'],['FocalLength','Focale réelle (mm)'],['FocalLengthIn35mmFormat','Focale éq. 35 mm'],['FNumber','Ouverture (f/)'],['ExposureTime','Vitesse'],['ISO','ISO'],['ExposureCompensation','Correction d’exposition'],['DateTimeOriginal','Prise de vue'],['GPSImgDirection','Direction (°)'],['GPSAltitude','Altitude (m)'],['latitude','Latitude'],['longitude','Longitude'],['ExifImageWidth','Largeur originale'],['ExifImageHeight','Hauteur originale'],['Software','Logiciel'],['Artist','Auteur'],['Copyright','Droits']];
 function pickMeta(m){const o={};META.forEach(([k])=>{let v=m[k];if(v==null||v==='')return;if(v instanceof Date)v=isNaN(v)?null:v.toISOString();else if(typeof v==='number')v=Math.round(v*100000)/100000;else if(typeof v!=='string')v=String(v);if(v!=null)o[k]=v});const kw=kwOf(m);if(kw.length)o.Keywords=kw.join(', ');return o}
 const fmtMeta=(k,v)=>k==='ExposureTime'&&+v<1?'1/'+Math.round(1/+v)+' s':k==='ExposureTime'?v+' s':k==='DateTimeOriginal'?new Date(v).toLocaleString('fr-CA'):String(v);
-function showMeta(x){
+function showMeta(x,after){
   const m=x.meta||{},rows=META.filter(([k])=>m[k]!=null).map(([k,t])=>`<tr><td class="sub" style="padding:4px 10px 4px 0;vertical-align:top">${esc(t)}</td><td style="padding:4px 0;overflow-wrap:anywhere">${esc(fmtMeta(k,m[k]))}</td></tr>`).join('')+(m.Keywords?`<tr><td class="sub" style="padding:4px 10px 4px 0">Mots-clés</td><td>${esc(m.Keywords)}</td></tr>`:'');
   const b=modal(`<h2>Métadonnées</h2><p class="sub" style="overflow-wrap:anywhere">${esc(x.origName)}</p>${rows?`<table style="width:100%;border-collapse:collapse;font-size:14px">${rows}</table>`:'<p>Aucune métadonnée gardée pour cette photo. Elle a sans doute été importée avant la version 0.3.5.</p>'}
   ${m.FocalLength&&!m.FocalLengthIn35mmFormat?'<p class="sub">Pas de focale équivalente 35 mm dans la photo : SANDALAU la calcule avec le facteur de l’appareil (Réglages › Mes appareils).</p>':''}
   ${!m.FocalLength&&!m.FocalLengthIn35mmFormat&&rows?'<p class="sub">Aucune focale dans la photo (souvent le cas avec un objectif manuel). Choisis-la dans « Champ de vision de l’objectif ».</p>':''}
   <div class="row"><label class="btn or" style="cursor:pointer">Relire depuis le fichier original<input type="file" accept="image/*" hidden id="reMeta"></label><button class="btn" data-x="1">Fermer</button></div>`);
   b.querySelector('[data-x]').onclick=closeModal;
-  $('reMeta').onchange=async e=>{const f=e.target.files[0];if(!f)return;if(f.name!==x.origName&&!confirm('Le nom choisi ('+f.name+') est différent de '+x.origName+'. Continuer ?'))return;await rereadMeta(x,f);closeModal();drawLb();toast('Métadonnées relues.')};
+  $('reMeta').onchange=async e=>{const f=e.target.files[0];if(!f)return;if(f.name!==x.origName&&!confirm('Le nom choisi ('+f.name+') est différent de '+x.origName+'. Continuer ?'))return;await rereadMeta(x,f);closeModal();(after||drawLb)();toast('Métadonnées relues.')};
 }
 async function rereadMeta(x,f){
   let meta={};try{meta=await exifr.parse(f,{tiff:true,exif:true,gps:true,xmp:true,iptc:true,mergeOutput:true})||{}}catch(e){}
@@ -726,8 +726,9 @@ $('lbP').onclick=()=>{if(lbI>0){lbI--;drawLb()}};
 $('lbN').onclick=()=>{if(lbI<lbList.length-1){lbI++;drawLb()}};
 $('lbX').onclick=()=>{$('lb').classList.add('hide');if(DE)$('dirBar').classList.remove('hide')};
 document.addEventListener('keydown',e=>{
-  if(e.key!=='Escape'||DE||!$('lb').classList.contains('hide'))return;
-  if(!$('modal').classList.contains('hide')){closeModal();return}
+  if(e.key!=='Escape')return;
+  if(!$('modal').classList.contains('hide')){e.stopImmediatePropagation();closeModal();return}
+  if(DE||!$('lb').classList.contains('hide'))return;
   if(!$('results').classList.contains('hide')){$('results').classList.add('hide');$('q').blur();return}
   if(!$('set').classList.contains('hide')||!$('gal').classList.contains('hide')){showView('map');return}
   if(!$('sheet').classList.contains('hide')){closeSheet();return}
@@ -779,6 +780,7 @@ function startDirEdit(x,pos,after,info){
   $('dirBarT').textContent=(info?info+' · ':'')+'Direction : '+(x.dir!=null?dirTxt(d):'touche la carte');
   const drawMm=()=>{$('dirMm').innerHTML=lensHtml(x);$('dirMm').querySelectorAll('[data-lens]').forEach(s=>s.onchange=()=>{lensChange(x,s);drawMm();$('dirName').textContent=x.origName+(x.f35?' · '+x.f35+' mm éq.':'');const el=cone.getElement();if(el)el.innerHTML=coneSvg(d,170,x.fov,x.f35)})};
   drawMm();
+  $('dirMeta').onclick=()=>showMeta(D.photos.find(y=>y.id===x.id)||x,()=>{const ph=D.photos.find(y=>y.id===x.id);if(ph)Object.assign(x,{fl:ph.fl,crop:ph.crop,f35:ph.f35,fov:ph.fov,f35src:ph.f35src,cam:ph.cam,meta:ph.meta});drawMm();$('dirName').textContent=x.origName+(x.f35?' · '+x.f35+' mm éq.':'');const el=cone.getElement();if(el)el.innerHTML=coneSvg(d,170,x.fov,x.f35)});
   $('dirName').textContent=x.origName+(x.f35?' · '+x.f35+' mm':' · focale inconnue, choisis-la ci-dessous');$('dirImg').removeAttribute('src');imgUrl(x.thumbId).then(u=>{if(u&&DE&&DE.x===x)$('dirImg').src=u});
   $('dirOk').textContent=info&&/^Photo (\d+) \/ (\d+)$/.test(info)&&RegExp.$1!==RegExp.$2?'Enregistrer et suivante':'Enregistrer';
   $('dirBar').classList.remove('hide');
