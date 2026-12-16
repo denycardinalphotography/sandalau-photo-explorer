@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Je pars</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;justify-content:center;gap:20px;padding:24px;text-align:center;background:#142D3E;color:#fff;font:22px/1.35 -apple-system,system-ui,sans-serif}
+#gros{font-size:40px;font-weight:800;line-height:1.1}
+#det{font-size:24px;overflow-wrap:anywhere}
+button{font:inherit;font-weight:700;font-size:26px;min-height:68px;border:0;border-radius:34px;background:#C6AA75;color:#142D3E}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<div id="gros" role="status">Je te localise…</div>
+<div id="det">Accepte la localisation si on te le demande.</div>
+<button id="b" hidden>Réessayer</button>
+<script>
+var SCRIPT = 'https://script.google.com/macros/s/AKfycbyb1b2dlFVVvYu978ctIjF49jwsmGimnG0pvq746VRhk2ZhUARUeR7ssIuPKJtwYC2z/exec';
+var cle = location.hash.slice(1), occupe = false;
+var g = document.getElementById('gros'), d = document.getElementById('det'), b = document.getElementById('b');
+function dire(x, y, bouton) { g.textContent = x; d.textContent = y; b.hidden = !bouton; }
+function rate(y) { occupe = false; dire('Ça n’a pas marché', y, true); }
+function partir() {
+  if (occupe) return;
+  if (!cle) return dire('Ouvre cette page avec ton tableau', 'Touche « Je pars » dans ton tableau de bord.', false);
+  if (!navigator.geolocation) return rate('Ce navigateur ne donne pas la position.');
+  occupe = true;
+  dire('Je te localise…', 'Accepte la localisation si on te le demande.', false);
+  navigator.geolocation.getCurrentPosition(function (p) {
+    dire('J’écris dans ton agenda…', 'Ça prend quelques secondes.', false);
+    fetch(SCRIPT, { method: 'POST', body: JSON.stringify({ cle: cle, lat: p.coords.latitude, lng: p.coords.longitude }) })
+      .then(function (r) { return r.json(); })
+      .then(function (r) {
+        if (!r.ok) return rate(r.erreur || 'Erreur du script.');
+        dire('✅ Départ noté!', r.lieu + ' — Retourne maintenant à ton tableau.', false);
+      })
+      .catch(function () { rate('Je n’ai pas eu de réponse du script Google. Regarde ton agenda avant de réessayer.'); });
+  }, function (e) {
+    rate(e.code === 1 ? 'La localisation est bloquée. Sur l’iPhone : Réglages, Confidentialité et sécurité, Service de localisation, puis permets-la pour Safari et pour Claude.' : 'Je ne trouve pas ta position. Réessaie dehors ou près d’une fenêtre.');
+  }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+}
+b.onclick = partir;
+partir();
+</script>
+</body>
+</html>
