@@ -264,7 +264,7 @@ h3{font:600 14px Montserrat,sans-serif;color:var(--or);margin:18px 0 8px;letter-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 {
-const VERSION='0.6.10';
+const VERSION='0.6.11';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -714,9 +714,11 @@ async function importFiles(files,placeId,dropAt){
   if(!files.length)return toast('Aucune photo reconnue.');
   if(!cfg.url){$('setup').classList.remove('hide');return}
   let n=0,dup=0,noGps=[],errs=[],created=[],dropPlace=null,withDir=0,withKw=0,needDir=[];
-  for(let i=0;i<files.length;i++){
-    const f=files[i];prog(`Importation ${i+1} / ${files.length} : ${f.name}`,i/files.length);
-    if(D.photos.some(x=>x.origName===f.name&&x.size===f.size)){dup++;continue}
+  let fin=0;const seen=new Set();
+  const avance=nm=>prog(`Importation ${fin} / ${files.length}${nm?' : '+nm:''}`,fin/files.length);
+  const work=async f=>{
+    const k=f.name+'|'+f.size;
+    if(seen.has(k)||D.photos.some(x=>x.origName===f.name&&x.size===f.size)){dup++;return}seen.add(k);
     try{
       let meta={};try{meta=await exifr.parse(f,{tiff:true,exif:true,gps:true,xmp:true,iptc:true,mergeOutput:true})||{}}catch(e){try{meta=await exifr.parse(f,{gps:true})||{}}catch(e2){}}
       const kws=kwOf(meta),dir=dirOf(meta),fl=parseFloat(meta.FocalLength)||null,cam=camKey(meta);let f35=Math.round(parseFloat(meta.FocalLengthIn35mmFormat)||0)||null,f35src=f35?'photo':'';
@@ -742,7 +744,13 @@ async function importFiles(files,placeId,dropAt){
       D.photos.push(x);n++;
       if(n%5===0){idb.set('data',D)}
     }catch(e){errs.push(f.name)}
-  }
+  };
+  // 1re photo seule (crée les dossiers Drive au besoin), puis 3 en même temps
+  avance(files[0].name);
+  let next=0;
+  const runner=async()=>{while(next<files.length){const f=files[next++];try{await work(f)}finally{fin++;avance(f.name)}}};
+  if(files.length){next=1;try{await work(files[0])}finally{fin++;avance(files[0].name)}}
+  await Promise.all([runner(),runner(),runner()]);
   prog(null);
   const unknown=[...new Set(D.photos.filter(x=>!x.f35&&x.fl&&x.cam&&crops()[x.cam]==null).map(x=>x.cam))];
   for(const c of unknown){const k=await askCrop(c);if(k)applyCrop(c,k)}
@@ -758,7 +766,8 @@ async function importFiles(files,placeId,dropAt){
   const newPts=D.photos.slice(-n).filter(x=>x.placeId).map(x=>placeById(x.placeId)).filter(Boolean).map(p=>[p.lat,p.lng]);
   if(!placeId&&newPts.length>1)map.fitBounds(newPts,{padding:[50,50],maxZoom:16});
   else if(!placeId&&newPts.length===1&&!dropAt)map.setView(newPts[0],Math.max(map.getZoom(),15));
-  const askDir=ids=>{if(ids.length<=3)return dirQueue(ids);if(confirm(ids.length+' photos sans direction de prise de vue. Les régler maintenant, une après l’autre ?\n(Sinon, tu pourras le faire plus tard en double-cliquant sur un marqueur.)'))dirQueue(ids)};
+  const placedN=D.photos.slice(-n).filter(x=>x.placeId).length;
+  const askDir=ids=>{if(ids.length<=3)return dirQueue(ids);if(confirm((placedN?'✓ '+placedN+' photo'+(placedN>1?'s placées':' placée')+' sur la carte.\n\n':'')+ids.length+' photos n’ont pas de direction de prise de vue (l’angle de la caméra, pas la position).\nVeux-tu les régler maintenant, une après l’autre ?\n\n(Sinon, tu pourras le faire plus tard en double-cliquant sur un marqueur.)'))dirQueue(ids)};
   if(noGps.length)setTimeout(()=>{if(confirm(noGps.length+' photo(s) sans position GPS. Les associer maintenant à un endroit ?'))pickPlace(noGps,()=>askDir([...needDir,...noGps.filter(id=>D.photos.find(x=>x.id===id)?.dir==null)]));else askDir(needDir)},400);
   else if(needDir.length)askDir(needDir);
   else if(created.length===1&&!placeId)openPlace(created[0].id);
