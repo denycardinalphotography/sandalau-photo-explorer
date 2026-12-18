@@ -264,7 +264,7 @@ h3{font:600 14px Montserrat,sans-serif;color:var(--or);margin:18px 0 8px;letter-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 {
-const VERSION='0.7.9';
+const VERSION='0.7.10';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -1271,9 +1271,8 @@ if(!window.L){document.getElementById('map').innerHTML='<p style="padding:20px">
 let map,osm,sat,isSat=false;const mk=[];
 if(window.L){
   map=L.map('map',{zoomControl:true});
-  // fichier ouvert depuis l'ordinateur : les serveurs OpenStreetMap refusent ; on utilise CARTO (données OpenStreetMap), puis Esri en secours
-  osm=L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',{subdomains:'abcd',maxZoom:20,attribution:'© OpenStreetMap · © CARTO'}).addTo(map);
-  let tErr=0;osm.on('tileerror',()=>{if(++tErr===6&&!isSat){map.removeLayer(osm);osm=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Esri'}).addTo(map)}});
+  // fichier ouvert depuis l'ordinateur : OpenStreetMap et CARTO refusent ; Esri (comme le satellite) accepte
+  osm=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Esri · OpenStreetMap'});
   sat=L.layerGroup([L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Esri'}),L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:19})]);
   D.places.forEach((p,i)=>{
     p.photos.forEach(x=>{if(x.dir!=null){L.marker([x.lat,x.lng],{icon:L.divIcon({className:'cone',html:coneSvg(x.dir,110,x.fov,x.mm),iconSize:[110,110],iconAnchor:[55,55]}),interactive:false,zIndexOffset:-500}).addTo(map)}});
@@ -1285,6 +1284,7 @@ if(window.L){
   const pts=D.places.map(p=>[p.lat,p.lng]);if(pts.length>1)map.fitBounds(pts,{padding:[60,60],maxZoom:16});else if(pts.length)map.setView(pts[0],16);else map.setView([45.25,-74.13],10);
 }
 $('bSat').onclick=()=>{if(!map)return;isSat=!isSat;if(isSat){map.removeLayer(osm);sat.addTo(map)}else{map.removeLayer(sat);osm.addTo(map)}$('bSat').classList.toggle('on',isSat)};
+if(map){isSat=true;sat.addTo(map);$('bSat').classList.add('on')}
 $('list').innerHTML=D.places.map((p,i)=>'<div class="it" data-i="'+i+'"><div class="num"'+(p.tr?' style="background:'+p.tr.c+'"':'')+'>'+(i+1)+'</div>'+(p.photos[0]?'<img loading="lazy" src="'+p.photos[0].th+'" alt="">':'')+'<div style="min-width:0"><b>'+esc(p.name||('Endroit '+(i+1)))+'</b><small>'+esc([fD(p.photos[0]&&p.photos[0].taken),p.photos.length+' photo'+(p.photos.length>1?'s':'')].filter(Boolean).join(' · '))+'</small>'+(p.address?'<small style="display:block">'+esc(p.address)+'</small>':'')+'</div></div>').join('');
 $('list').onclick=e=>{const it=e.target.closest('.it');if(!it)return;openP(+it.dataset.i);if(innerWidth<=760)toggleList(false)};
 function toggleList(v){const show=v==null?$('list').classList.contains('hide'):v;$('list').classList.toggle('hide',!show);document.body.classList.toggle('withList',show);$('bList').classList.toggle('on',show);setTimeout(()=>map&&map.invalidateSize(),300)}
