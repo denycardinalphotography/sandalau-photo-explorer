@@ -264,7 +264,7 @@ h3{font:600 14px Montserrat,sans-serif;color:var(--or);margin:18px 0 8px;letter-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 {
-const VERSION='0.7.2';
+const VERSION='0.7.4';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -281,6 +281,7 @@ const STATUS={
   projet:{t:'Projet photographique',c:'#8e5bd6'}
 };
 const RED='#e0453a';
+const TRAVEL={vol:{t:'En vol',e:'✈️',c:'#22b8d9'},voiture:{t:'En voiture',e:'🚗',c:'#e8c21a'},train:{t:'En train',e:'🚆',c:'#b5651d'},bateau:{t:'En bateau',e:'⛴️',c:'#17a2a0'},pied:{t:'À pied',e:'🚶',c:'#9acd32'}};
 const CATS=['Architecture','Paysage','Urbain','Patrimoine','Nature','Parc',"Plan d'eau",'Industriel','Pont','Église','Photographie nocturne','Photographie aérienne','Photographie de rue','Embarcation','Voilier','Bateau','Autre'];
 const KWS=['Hiver','Automne','Été','Printemps','Coucher de soleil','Lever de soleil','Heure bleue','Brouillard','Neige','Reflets','Noir et blanc','Drone'];
 
@@ -351,7 +352,7 @@ async function loadAll(){
       m.rev=server.rev||0;D=m;
       const strip=o=>JSON.stringify({...o,rev:0,saved:0});
       if(migrateKw())setTimeout(sync,500);
-      idb.set('data',D);refresh(true);
+      idb.set('data',D);refresh(true);setTimeout(checkFar,1500);
       if(local&&strip(merge(blank(),server))!==strip(D))sync();else syncState('ok');
     }else{sync()}
   }catch(e){syncState('err',e.message);toast('Google Drive injoignable pour l’instant : j’affiche la dernière copie de cet appareil.',5000)}
@@ -423,8 +424,8 @@ $('bLayer').onclick=()=>{map.removeLayer(layers[layerName]);layerName=layerName=
 $('bLayer').classList.toggle('on',layerName==='sat');
 const mk=L.layerGroup().addTo(map);
 let hidden=new Set(),openId=null,moving=null,addMode=false,tempMk=null;
-const colorOf=p=>p.priority==='haute'?RED:(STATUS[p.status]||STATUS.a_photographier).c;
-const pinIcon=(c,sel)=>L.divIcon({className:'pin'+(sel?' sel':''),html:`<span style="background:${c}"></span>`,iconSize:[30,30],iconAnchor:[13,30]});
+const colorOf=p=>TRAVEL[p.travel]?TRAVEL[p.travel].c:p.priority==='haute'?RED:(STATUS[p.status]||STATUS.a_photographier).c;
+const pinIcon=(c,sel,em)=>L.divIcon({className:'pin'+(sel?' sel':''),html:`<span style="background:${c}">${em?`<b style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;transform:rotate(45deg);font-size:13px;line-height:1">${em}</b>`:''}</span>`,iconSize:[30,30],iconAnchor:[13,30]});
 let outAdd=false,lastPin={};
 let fMode='all',nearR=null,curOut=null;
 const toVisit=p=>p.status==='a_photographier'||p.status==='a_revisiter'||p.priority==='haute';
@@ -436,13 +437,14 @@ const visible=p=>{
   if(fMode==='visit'&&!toVisit(p))return false;
   if(fMode==='done'&&p.status!=='photographie')return false;
   if(nearR&&me&&hav(me.lat,me.lng,p.lat,p.lng)>nearR)return false;
+  if(TRAVEL[p.travel])return !hidden.has('tr_'+p.travel);
   return !(hidden.has(p.priority==='haute'?'haute':p.status));
 };
 function drawMarkers(){
   mk.clearLayers();
   D.places.filter(visible).forEach(p=>{
     const oo=outById(curOut),inOut=!!(oo&&(oo.placeIds||[]).includes(p.id));
-    const m=L.marker([p.lat,p.lng],{icon:pinIcon(colorOf(p),p.id===openId||(outAdd&&inOut)),draggable:moving===p.id,title:p.name||'',opacity:outAdd&&!inOut?.6:1});
+    const m=L.marker([p.lat,p.lng],{icon:pinIcon(colorOf(p),p.id===openId||(outAdd&&inOut),TRAVEL[p.travel]?.e),draggable:moving===p.id,title:p.name||'',opacity:outAdd&&!inOut?.6:1});
     m.on('click',()=>{if(outAdd&&oo){oo.placeIds=oo.placeIds||[];inOut?oo.placeIds.splice(oo.placeIds.indexOf(p.id),1):oo.placeIds.push(p.id);touch(oo);drawOutBar();toast((inOut?'Retiré de la sortie : ':'Ajouté à la sortie : ')+(p.name||'endroit'),1500);return}
       if(lastPin.id===p.id&&lastPin.tm){clearTimeout(lastPin.tm);lastPin={};editAngles(p);return}
       clearTimeout(lastPin.tm);lastPin={id:p.id,tm:setTimeout(()=>{lastPin={};openPlace(p.id)},300)}});
@@ -480,7 +482,8 @@ function drawArrows(){
 map.on('zoomend',drawArrows);
 $('bCones').onclick=()=>{conesOn=!conesOn;try{localStorage.setItem('sandalau-cones',conesOn?'1':'0')}catch(e){}drawArrows();toast(conesOn?'Cônes affichés (zoome près des rues pour les voir).':'Cônes masqués.',2000)};
 function drawLegend(){
-  const items=[...Object.entries(STATUS).map(([k,v])=>[k,v.t,v.c]),['haute','Prioritaire',RED]];
+  const trs=Object.keys(TRAVEL).filter(k=>D.places.some(p=>p.travel===k&&inProj(p)));
+  const items=[...Object.entries(STATUS).map(([k,v])=>[k,v.t,v.c]),['haute','Prioritaire',RED],...trs.map(k=>['tr_'+k,TRAVEL[k].e+' '+TRAVEL[k].t,TRAVEL[k].c])];
   const open=legendOpen();
   $('legend').innerHTML=`<button id="lgT" aria-expanded="${open}">${open?'✕':'●'} Légende</button>`+(open?items.map(([k,t,c])=>`<button data-k="${k}" class="${hidden.has(k)?'off':''}" aria-pressed="${!hidden.has(k)}"><i style="background:${c}"></i>${esc(t)}</button>`).join(''):'');
 }
@@ -613,6 +616,8 @@ function openPlace(id,isNew){
     <h3>Statut</h3>
     <div class="chips stat">${Object.entries(STATUS).map(([k,v])=>`<button type="button" class="chip ${p.status===k?'on':''}" data-st="${k}"><i style="background:${v.c}"></i>${v.t}</button>`).join('')}
       <button type="button" class="chip ${p.priority==='haute'?'on':''}" data-a="prio"><i style="background:${RED}"></i>Prioritaire</button></div>
+    <h3>Déplacement</h3>
+    <div class="chips"><button type="button" class="chip ${!TRAVEL[p.travel]?'on':''}" data-tr="">Aucun</button>${Object.entries(TRAVEL).map(([k,v])=>`<button type="button" class="chip ${p.travel===k?'on':''}" data-tr="${k}">${v.e} ${v.t}</button>`).join('')}</div>
     <div class="g2">
       <label class="f">Catégorie<select data-f="category"><option value="">—</option>${D.categories.map(c=>`<option ${p.category===c?'selected':''}>${esc(c)}</option>`).join('')}</select></label>
       <label class="f">Dernière visite<input type="date" data-f="lastVisit" value="${esc(p.lastVisit||'')}"></label>
@@ -647,6 +652,7 @@ $('sheet').addEventListener('click',e=>{
   if(t.dataset.a==='shot'){editShot(p);return}
   if(t.dataset.a==='noshot'){p.shotDir=null;touch(p);openPlace(p.id);return}
   if(t.dataset.kw!=null){const k=t.dataset.kw;p.keywords=p.keywords||[];const ix=p.keywords.findIndex(y=>norm(y)===norm(k));ix>=0?p.keywords.splice(ix,1):p.keywords.push(k);t.classList.toggle('on');touch(p);return}
+  if(t.dataset.tr!=null){p.travel=t.dataset.tr||'';t.parentNode.querySelectorAll('[data-tr]').forEach(b=>b.classList.toggle('on',b===t));photosOf(p.id).forEach(x=>{x.travel=p.travel;x.upd=now()});touch(p);drawLegend();return}
   if(t.dataset.ph){openLightbox(photosOf(p.id),t.dataset.ph);return}
   const a=t.dataset.a;
   if(a==='close')closeSheet();
@@ -668,7 +674,7 @@ function closeSheet(){$('sheet').classList.add('hide');openId=null;moving=null;d
 /* ---------- Import des photos ---------- */
 let importTarget=null;
 $('nImp').onclick=()=>{importTarget=null;$('fileImp').click()};
-$('fileImp').onchange=e=>{const f=[...e.target.files];e.target.value='';if(f.length)importFiles(f,importTarget)};
+$('fileImp').onchange=e=>{const f=[...e.target.files];e.target.value='';if(f.length)importAsk(f,importTarget)};
 document.addEventListener('dragover',e=>{e.preventDefault()});
 document.addEventListener('paste',e=>{
   const t=e.target;if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;
@@ -679,7 +685,7 @@ document.addEventListener('paste',e=>{
   if(!f.length)return;e.preventDefault();
   const st=new Date().toISOString().slice(0,19).replace('T',' ').replace(/:/g,'-');
   f=f.map((x,i)=>/^image\.\w+$/i.test(x.name||'image.png')?new File([x],`Collée ${st}${f.length>1?' '+(i+1):''}.${(x.type.split('/')[1]||'png').replace('jpeg','jpg')}`,{type:x.type}):x);
-  toast('Photo collée : importation…');importFiles(f,openId,null);
+  importAsk(f,openId,null);
 });
 async function filesFromEntries(entries){
   const out=[];
@@ -699,7 +705,7 @@ document.addEventListener('drop',async e=>{e.preventDefault();
   if(entries.some(en=>en.isDirectory)){toast('Lecture du dossier…');f=await filesFromEntries(entries)}
   else f=[...(dt.files||[])];
   if(!f.length)return;
-  importFiles(f,pid,at)});
+  importAsk(f,pid,at)});
 function loadImgRaw(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>res([im,u]);im.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('format non lu'))};im.src=u})}
 const isHeic=f=>/hei[cf]/i.test(f.type||'')||/\.hei[cf]$/i.test(f.name||'');
 let heicLib=null;
@@ -721,11 +727,56 @@ const dirOf=m=>{for(const k of['GPSImgDirection','GimbalYawDegree','FlightYawDeg
 function learnKeywords(list){let added=false;list.forEach(k=>{if(!D.keywords.some(y=>norm(y)===norm(k))){D.keywords.push(k);added=true}});if(added)D.lists_upd=now()}
 function kwToPlace(p,kws){if(!p||!kws||!kws.length)return;p.keywords=p.keywords||[];let ch=false;kws.forEach(k=>{if(!p.keywords.some(y=>norm(y)===norm(k))){p.keywords.push(k);ch=true}});if(ch)p.upd=now()}
 function catFromKw(p,kws){if(!p||p.category)return;const c=D.categories.find(c=>kws.some(k=>norm(k)===norm(c)));if(c){p.category=c;p.upd=now()}}
-async function importFiles(files,placeId,dropAt){
+function importAsk(files,placeId,dropAt){
+  files=files.filter(f=>/^image\//.test(f.type)||/\.(jpe?g|png|heic|heif|webp|tiff?)$/i.test(f.name));
+  if(!files.length)return toast('Aucune photo reconnue.');
+  const P=projById(curProj),pl=placeId?placeById(placeId):null;
+  let kw=[],travel='';
+  const b=modal(`<h2>Importer ${files.length} photo${files.length>1?'s':''}</h2>
+    <p class="sub">${pl?'Vers l’endroit « '+esc(pl.name||'sans nom')+' » (les photos dont le GPS est à plus de '+FAR_M+' m iront à leur propre position)':P?'Dans le projet « '+esc(P.name)+' »':'Dans Toutes mes images'}${dropAt&&!pl?' · lâchées sur la carte':''}</p>
+    <h3>Déplacement <span class="sub">(change la couleur et l’icône des marqueurs créés)</span></h3>
+    <div class="chips" id="imTr"><button type="button" class="chip on" data-tr="">Aucun</button>${Object.entries(TRAVEL).map(([k,v])=>`<button type="button" class="chip" data-tr="${k}">${v.e} ${v.t}</button>`).join('')}</div>
+    <h3>Mots-clés à ajouter <span class="sub">(en plus de ceux déjà dans les photos)</span></h3>
+    <div id="imKw">${chipsHtml(D.keywords,[],'data-kw')}</div>
+    <label class="f">Nouveau mot-clé<input id="imKwNew" placeholder="ex. Floride, Voyage 2026 (sépare par des virgules)"></label>
+    <label class="f">Description des nouveaux endroits <span class="sub">(facultatif)</span><textarea id="imNote" placeholder="ex. Voyage en Floride, novembre 2026"></textarea></label>
+    <div class="row"><button class="btn or" id="imGo">Importer</button><button class="btn" id="imPlain">Importer sans options</button><button class="btn" data-x="1">Annuler</button></div>`);
+  b.querySelector('#imTr').onclick=e=>{const t=e.target.closest('[data-tr]');if(!t)return;travel=t.dataset.tr;b.querySelectorAll('#imTr .chip').forEach(c=>c.classList.toggle('on',c===t))};
+  b.querySelector('#imKw').onclick=e=>{const t=e.target.closest('[data-kw]');if(!t)return;const k=t.dataset.kw,i=kw.findIndex(y=>norm(y)===norm(k));i>=0?kw.splice(i,1):kw.push(k);t.classList.toggle('on',i<0)};
+  b.querySelector('[data-x]').onclick=()=>{closeModal();toast('Importation annulée.')};
+  $('imPlain').onclick=()=>{closeModal();importFiles(files,placeId,dropAt)};
+  $('imGo').onclick=()=>{
+    $('imKwNew').value.split(/[,;]/).map(k=>k.trim()).filter(Boolean).forEach(k=>{if(!kw.some(y=>norm(y)===norm(k)))kw.push(k)});
+    const note=$('imNote').value.trim();closeModal();importFiles(files,placeId,dropAt,{kw,travel,note})};
+}
+const FAR_M=200;
+function farPhotos(){let ok=[];try{ok=JSON.parse(localStorage.getItem('sandalau-far-ok')||'[]')}catch(e){}
+  return D.photos.filter(x=>{if(x.lat==null||!x.placeId||ok.includes(x.id))return false;const p=placeById(x.placeId);return p&&hav(x.lat,x.lng,p.lat,p.lng)>FAR_M})}
+function relocatePhotos(list){
+  const made=[];
+  list.forEach(x=>{
+    const old=placeById(x.placeId),pid=x.projectId&&projById(x.projectId)?x.projectId:null;
+    const cand=D.places.filter(p=>p!==old&&(pid?(p.projectIds||[]).includes(pid):inMain(p)));
+    let best=null,bd=75;cand.forEach(p=>{const d=hav(x.lat,x.lng,p.lat,p.lng);if(d<=bd){bd=d;best=p}});
+    if(!best){best={id:uid(),projectIds:pid?[pid]:[],name:'',address:'',lat:x.lat,lng:x.lng,category:old?.category||'',status:'photographie',priority:'normale',travel:old?.travel||'',description:'',notes:'',ideas:'',keywords:[...(x.keywords||[])],created:now(),lastVisit:x.taken?x.taken.slice(0,10):'',upd:now()};D.places.push(best);made.push(best)}
+    x.placeId=best.id;x.upd=now();
+  });
+  changed();
+  (async()=>{for(const p of made){await reverse(p);await new Promise(r=>setTimeout(r,1100))}})();
+  return made.length;
+}
+function checkFar(){
+  const list=farPhotos();if(!list.length)return;
+  if(confirm(`${list.length} photo${list.length>1?'s sont rattachées':' est rattachée'} à un endroit situé loin de ${list.length>1?'leur':'sa'} position GPS (plus de ${FAR_M} m).\n\nLes replacer à leur vraie position sur la carte ?\n\n(Annuler : on les laisse où elles sont et on ne te le redemandera plus.)`)){
+    const k=relocatePhotos(list);toast(`${list.length} photo${list.length>1?'s replacées':' replacée'}, ${k} nouvel${k>1?'s':''} endroit${k>1?'s':''}.`,6000)}
+  else{try{const ok=JSON.parse(localStorage.getItem('sandalau-far-ok')||'[]');localStorage.setItem('sandalau-far-ok',JSON.stringify([...ok,...list.map(x=>x.id)]))}catch(e){}}
+}
+async function importFiles(files,placeId,dropAt,opts={}){
+  const oKw=opts.kw||[];
   files=files.filter(f=>/^image\//.test(f.type)||/\.(jpe?g|png|heic|heif|webp|tiff?)$/i.test(f.name));
   if(!files.length)return toast('Aucune photo reconnue.');
   if(!cfg.url){$('setup').classList.remove('hide');return}
-  let n=0,dup=0,noGps=[],errs=[],created=[],dropPlace=null,withDir=0,withKw=0,needDir=[];
+  let n=0,dup=0,noGps=[],errs=[],created=[],dropPlace=null,withDir=0,withKw=0,needDir=[],farN=0;
   let fin=0;const seen=new Set();
   const avance=nm=>prog(`Importation ${fin} / ${files.length}${nm?' : '+nm:''}`,fin/files.length);
   const work=async f=>{
@@ -733,7 +784,7 @@ async function importFiles(files,placeId,dropAt){
     if(seen.has(k)||D.photos.some(x=>x.origName===f.name&&x.size===f.size)){dup++;return}seen.add(k);
     try{
       let meta={};try{meta=await exifr.parse(f,{tiff:true,exif:true,gps:true,xmp:true,iptc:true,mergeOutput:true})||{}}catch(e){try{meta=await exifr.parse(f,{gps:true})||{}}catch(e2){}}
-      const kws=kwOf(meta),dir=dirOf(meta),fl=parseFloat(meta.FocalLength)||null,cam=camKey(meta);let f35=Math.round(parseFloat(meta.FocalLengthIn35mmFormat)||0)||null,f35src=f35?'photo':'';
+      const kws=[...kwOf(meta)];oKw.forEach(k=>{if(!kws.some(y=>norm(y)===norm(k)))kws.push(k)});const dir=dirOf(meta),fl=parseFloat(meta.FocalLength)||null,cam=camKey(meta);let f35=Math.round(parseFloat(meta.FocalLengthIn35mmFormat)||0)||null,f35src=f35?'photo':'';
       if(f35&&fl&&cam&&!crops()[cam]){crops()[cam]=Math.round(f35/fl*100)/100}
       if(!f35&&fl&&cam){let c=crops()[cam];if(c==null){c=cropByMake(meta.Make);if(c)crops()[cam]=c}if(c){f35=Math.round(fl*c);f35src='calcul'}}
       const[im,u]=await loadImg(f);
@@ -742,6 +793,7 @@ async function importFiles(files,placeId,dropAt){
       idb.set('img:'+r.fullId,full);idb.set('img:'+r.thumbId,thumb);
       const dt=meta.DateTimeOriginal||meta.CreateDate;
       const x={id,origName:f.name,size:f.size,taken:dt instanceof Date&&!isNaN(dt)?dt.toISOString():'',lat:typeof meta.latitude==='number'?meta.latitude:null,lng:typeof meta.longitude==='number'?meta.longitude:null,placeId:placeId||null,keywords:kws,dir,dirSrc:dir!=null?'photo':'',f35,f35src,fl,cam,fov:fovOf(f35,im.naturalWidth,im.naturalHeight),fullId:r.fullId,thumbId:r.thumbId,w:im.naturalWidth,h:im.naturalHeight,meta:pickMeta(meta),added:now(),upd:now()};
+      if(x.placeId&&x.lat!=null){const tp=placeById(x.placeId);if(tp&&hav(x.lat,x.lng,tp.lat,tp.lng)>FAR_M){x.placeId=null;farN++}}
       if(!x.placeId&&x.lat!=null){
         let p=nearestPlace(x.lat,x.lng);
         if(!p){p={id:uid(),projectIds:curProj?[curProj]:[],name:'',address:'',lat:x.lat,lng:x.lng,category:'',status:'photographie',priority:'normale',description:'',notes:'',ideas:'',keywords:[],created:now(),lastVisit:x.taken?x.taken.slice(0,10):'',upd:now()};D.places.push(p);created.push(p)}
@@ -753,6 +805,7 @@ async function importFiles(files,placeId,dropAt){
       if(dir!=null)withDir++;
       catFromKw(placeById(x.placeId),kws);kwToPlace(placeById(x.placeId),kws);
       if(!x.placeId)noGps.push(x.id);else if(x.dir==null)needDir.push(x.id);
+      if(opts.travel)x.travel=opts.travel;
       D.photos.push(x);n++;
       if(n%5===0){idb.set('data',D)}
     }catch(e){errs.push(f.name)}
@@ -763,6 +816,8 @@ async function importFiles(files,placeId,dropAt){
   const runner=async()=>{while(next<files.length){const f=files[next++];try{await work(f)}finally{fin++;avance(f.name)}}};
   if(files.length){next=1;try{await work(files[0])}finally{fin++;avance(files[0].name)}}
   await Promise.all([runner(),runner(),runner()]);
+  const applyOpts=p=>{if(!p)return;if(opts.travel)p.travel=opts.travel;if(opts.note&&!p.description)p.description=opts.note;p.upd=now()};
+  created.forEach(applyOpts);
   prog(null);
   const unknown=[...new Set(D.photos.filter(x=>!x.f35&&x.fl&&x.cam&&crops()[x.cam]==null).map(x=>x.cam))];
   for(const c of unknown){const k=await askCrop(c);if(k)applyCrop(c,k)}
@@ -774,12 +829,13 @@ async function importFiles(files,placeId,dropAt){
   if(withKw)msg+=`, ${withKw} avec mots-clés`;
   if(errs.length)msg+=`, ${errs.length} non lue${errs.length>1?'s':''} (${errs.slice(0,3).join(', ')})`;
   if(noGps.length&&!placeId)msg+=`, ${noGps.length} sans GPS`;
+  if(farN)msg+=`, ${farN} placée${farN>1?'s':''} à ${farN>1?'leur':'sa'} propre position GPS (loin de l’endroit ouvert)`;
   toast(msg+'.',6000);
   if(placeId&&openId===placeId)openPlace(placeId);
   if(dropAt&&noGps.length&&confirm(`${noGps.length} photo${noGps.length>1?'s n’ont':' n’a'} pas de position GPS dans ${noGps.length>1?'leurs':'ses'} métadonnées.\n\nLes placer là où tu les as lâchées sur la carte ?\n\n(Sinon, tu pourras choisir l’endroit ou toucher la carte.)`)){
     let dp=nearestPlace(dropAt.lat,dropAt.lng,40);
     const xs=noGps.map(id=>D.photos.find(x=>x.id===id)).filter(Boolean);
-    if(!dp){dp={id:uid(),projectIds:curProj?[curProj]:[],name:'',address:'',lat:dropAt.lat,lng:dropAt.lng,category:'',status:'photographie',priority:'normale',description:'',notes:'',ideas:'',keywords:[],created:now(),lastVisit:(xs.find(x=>x.taken)||{}).taken?.slice(0,10)||'',upd:now()};D.places.push(dp);created.push(dp)}
+    if(!dp){dp={id:uid(),projectIds:curProj?[curProj]:[],name:'',address:'',lat:dropAt.lat,lng:dropAt.lng,category:'',status:'photographie',priority:'normale',description:'',notes:'',ideas:'',keywords:[],created:now(),lastVisit:(xs.find(x=>x.taken)||{}).taken?.slice(0,10)||'',upd:now()};D.places.push(dp);created.push(dp);applyOpts(dp)}
     else if(curProj&&!(dp.projectIds||[]).includes(curProj)){dp.projectIds=[...(dp.projectIds||[]),curProj];dp.upd=now()}
     xs.forEach(x=>{x.placeId=dp.id;x.upd=now();if(x.dir==null)needDir.push(x.id)});noGps=[];changed();
   }
@@ -1103,7 +1159,7 @@ async function buildExport(pl,ph,o){
         }));
         photos.push(...part.filter(Boolean));
       }
-      out.push({name:p.name||'',address:o.addr?(p.address||''):'',lat:p.lat,lng:p.lng,cat:p.category||'',desc:p.description||'',notes:o.notes?[p.notes,p.ideas].filter(Boolean).join('\n\n'):'',kw:(p.keywords||[]).slice(0,12),photos});
+      out.push({name:p.name||'',address:o.addr?(p.address||''):'',lat:p.lat,lng:p.lng,cat:p.category||'',tr:TRAVEL[p.travel]?{e:TRAVEL[p.travel].e,t:TRAVEL[p.travel].t,c:TRAVEL[p.travel].c}:null,desc:p.description||'',notes:o.notes?[p.notes,p.ideas].filter(Boolean).join('\n\n'):'',kw:(p.keywords||[]).slice(0,12),photos});
     }
     prog('Création du fichier…',1);
     let logo='';try{logo=await blobToDataUrl(await (await fetch('logo-64.png')).blob())}catch(e){}
@@ -1183,12 +1239,12 @@ if(window.L){
   sat=L.layerGroup([L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Esri'}),L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:19})]);
   D.places.forEach((p,i)=>{
     p.photos.forEach(x=>{if(x.dir!=null){L.marker([x.lat,x.lng],{icon:L.divIcon({className:'cone',html:coneSvg(x.dir,110,x.fov,x.mm),iconSize:[110,110],iconAnchor:[55,55]}),interactive:false,zIndexOffset:-500}).addTo(map)}});
-    const m=L.marker([p.lat,p.lng],{icon:L.divIcon({className:'pinN',html:'<div class="num">'+(i+1)+'</div>',iconSize:[28,28],iconAnchor:[14,14]}),title:p.name||('Endroit '+(i+1))}).addTo(map);
+    const m=L.marker([p.lat,p.lng],{icon:L.divIcon({className:'pinN',html:'<div class="num"'+(p.tr?' style="background:'+p.tr.c+'"':'')+'>'+(i+1)+'</div>',iconSize:[28,28],iconAnchor:[14,14]}),title:p.name||('Endroit '+(i+1))}).addTo(map);
     m.on('click',()=>openP(i));mk.push(m)});
   const pts=D.places.map(p=>[p.lat,p.lng]);if(pts.length>1)map.fitBounds(pts,{padding:[60,60],maxZoom:16});else if(pts.length)map.setView(pts[0],16);else map.setView([45.25,-74.13],10);
 }
 $('bSat').onclick=()=>{if(!map)return;isSat=!isSat;if(isSat){map.removeLayer(osm);sat.addTo(map)}else{map.removeLayer(sat);osm.addTo(map)}$('bSat').classList.toggle('on',isSat)};
-$('list').innerHTML=D.places.map((p,i)=>'<div class="it" data-i="'+i+'"><div class="num">'+(i+1)+'</div>'+(p.photos[0]?'<img loading="lazy" src="'+p.photos[0].th+'" alt="">':'')+'<div style="min-width:0"><b>'+esc(p.name||('Endroit '+(i+1)))+'</b><small>'+esc([fD(p.photos[0]&&p.photos[0].taken),p.photos.length+' photo'+(p.photos.length>1?'s':'')].filter(Boolean).join(' · '))+'</small>'+(p.address?'<small style="display:block">'+esc(p.address)+'</small>':'')+'</div></div>').join('');
+$('list').innerHTML=D.places.map((p,i)=>'<div class="it" data-i="'+i+'"><div class="num"'+(p.tr?' style="background:'+p.tr.c+'"':'')+'>'+(i+1)+'</div>'+(p.photos[0]?'<img loading="lazy" src="'+p.photos[0].th+'" alt="">':'')+'<div style="min-width:0"><b>'+esc(p.name||('Endroit '+(i+1)))+'</b><small>'+esc([fD(p.photos[0]&&p.photos[0].taken),p.photos.length+' photo'+(p.photos.length>1?'s':'')].filter(Boolean).join(' · '))+'</small>'+(p.address?'<small style="display:block">'+esc(p.address)+'</small>':'')+'</div></div>').join('');
 $('list').onclick=e=>{const it=e.target.closest('.it');if(!it)return;openP(+it.dataset.i);if(innerWidth<=760)toggleList(false)};
 function toggleList(v){const show=v==null?$('list').classList.contains('hide'):v;$('list').classList.toggle('hide',!show);document.body.classList.toggle('withList',show);$('bList').classList.toggle('on',show);setTimeout(()=>map&&map.invalidateSize(),300)}
 $('bList').onclick=()=>toggleList();if(innerWidth>760)toggleList(true);
@@ -1197,7 +1253,7 @@ function openP(i){cur=(i+nP)%nP;ci=0;const p=D.places[cur];
   document.querySelectorAll('.it').forEach(e=>e.classList.toggle('on',+e.dataset.i===cur));
   const it=document.querySelector('.it[data-i="'+cur+'"]');if(it)it.scrollIntoView({block:'nearest'});
   $('strip').innerHTML=p.photos.length>1?p.photos.map((x,k)=>'<img src="'+x.th+'" data-k="'+k+'" alt="">').join(''):'';$('strip').style.display=p.photos.length>1?'':'none';
-  $('info').innerHTML='<h2><span class="num" style="display:inline-flex;margin-right:8px;vertical-align:middle">'+(cur+1)+'</span>'+esc(p.name||('Endroit '+(cur+1)))+'</h2>'+(p.address?'<div class="s">📍 '+esc(p.address)+'</div>':'')+(p.cat?'<div class="s">'+esc(p.cat)+'</div>':'')+'<div class="s" id="phMeta"></div>'+(p.desc?'<p>'+esc(p.desc)+'</p>':'')+(p.notes?'<p class="s">'+esc(p.notes)+'</p>':'')+(p.kw.length?'<div>'+p.kw.map(k=>'<span class="kw">'+esc(k)+'</span>').join('')+'</div>':'');
+  $('info').innerHTML='<h2><span class="num" style="display:inline-flex;margin-right:8px;vertical-align:middle">'+(cur+1)+'</span>'+esc(p.name||('Endroit '+(cur+1)))+'</h2>'+(p.address?'<div class="s">📍 '+esc(p.address)+'</div>':'')+(p.tr?'<div class="s">'+p.tr.e+' '+esc(p.tr.t)+'</div>':'')+(p.cat?'<div class="s">'+esc(p.cat)+'</div>':'')+'<div class="s" id="phMeta"></div>'+(p.desc?'<p>'+esc(p.desc)+'</p>':'')+(p.notes?'<p class="s">'+esc(p.notes)+'</p>':'')+(p.kw.length?'<div>'+p.kw.map(k=>'<span class="kw">'+esc(k)+'</span>').join('')+'</div>':'');
   $('view').classList.remove('hide');showPh();
   if(map){const z=Math.max(map.getZoom(),15);const off=innerWidth<=760?[0,innerHeight*0.25]:[-(Math.min(560,innerWidth))/2,0];const pt=map.project([p.lat,p.lng],z).add(L.point(-off[0],off[1]));map.flyTo(map.unproject(pt,z),z,{duration:.6})}}
 function showPh(){const p=D.places[cur];const x=p.photos[ci];
