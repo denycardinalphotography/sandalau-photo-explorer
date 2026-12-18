@@ -68,7 +68,8 @@ button{cursor:pointer;border:0;background:none}
 .fab.on{background:var(--or);color:var(--nuit)}
 #legend{position:fixed;z-index:900;left:10px;bottom:calc(var(--bot) + 84px);display:flex;flex-wrap:wrap;gap:6px;max-width:calc(100% - 80px);align-items:center}
 #legend #lgT{font-weight:600}
-.arrow{pointer-events:auto}
+.arrow{pointer-events:none!important}
+.arrow path,.arrow circle,.arrow rect,.arrow text{pointer-events:auto;cursor:pointer}
 #legend button{display:flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:16px;background:var(--nuit);border:1px solid var(--line);font-size:13px}
 #legend button.off{opacity:.4}
 #legend i{width:10px;height:10px;border-radius:50%}
@@ -263,7 +264,7 @@ h3{font:600 14px Montserrat,sans-serif;color:var(--or);margin:18px 0 8px;letter-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 {
-const VERSION='0.6.5';
+const VERSION='0.6.6';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -463,7 +464,7 @@ function drawArrows(){
   if(!conesOn&&!pres||map.getZoom()<(pres?13:15))return;
   const shots=presShots();
   D.places.forEach(p=>{if(p.shotDir==null||!visible(p))return;const n=shots.indexOf(p)+1,sf=p.shotF35||(photosOf(p.id).find(x=>x.f35)||{}).f35||null;
-    L.marker([p.lat,p.lng],{icon:L.divIcon({className:'arrow',html:coneSvg(p.shotDir,100,sf?fovOf(sf,3,2):null,sf,'#8e5bd6',curProj&&n?n+(sf?' · '+sf+' mm':''):''),iconSize:[100,100],iconAnchor:[50,50]}),zIndexOffset:-400,title:'Prise prévue — '+(p.name||'')})
+    L.marker([p.lat,p.lng],{icon:L.divIcon({className:'arrow',html:coneSvg(p.shotDir,100,sf?fovOf(sf,3,2):null,sf,'#8e5bd6',curProj&&n?n+(sf?' · '+sf+' mm':''):''),iconSize:[100,100],iconAnchor:[50,50]}),zIndexOffset:-600,title:'Prise prévue — '+(p.name||'')})
       .on('click',()=>editShot(p)).addTo(arL)});
   if(pres)return;
   D.photos.forEach(x=>{
