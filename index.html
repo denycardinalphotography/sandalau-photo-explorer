@@ -98,7 +98,7 @@ button{cursor:pointer;border:0;background:none}
 #pres h2{font:700 20px Montserrat,sans-serif;margin:6px 0 2px;color:var(--blanc)}
 #pres ol{padding-left:20px;margin:10px 0}
 #pres li{margin:0 0 10px}
-body.present .pin,body.present .me{display:none}
+body.present .pin,body.present .tpin,body.present .me{display:none}
 body.present #top,body.present #nav,body.present #tools,body.present #legend,body.present #fChip,body.present #oBar,body.present #sheet,body.present #results{display:none!important}
 @media print{
   body{background:#fff}
@@ -264,7 +264,7 @@ h3{font:600 14px Montserrat,sans-serif;color:var(--or);margin:18px 0 8px;letter-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 {
-const VERSION='0.7.4';
+const VERSION='0.7.6';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -425,6 +425,35 @@ $('bLayer').classList.toggle('on',layerName==='sat');
 const mk=L.layerGroup().addTo(map);
 let hidden=new Set(),openId=null,moving=null,addMode=false,tempMk=null;
 const colorOf=p=>TRAVEL[p.travel]?TRAVEL[p.travel].c:p.priority==='haute'?RED:(STATUS[p.status]||STATUS.a_photographier).c;
+const brg=(a,b,c,d)=>{const r=x=>x*Math.PI/180,y=Math.sin(r(d-b))*Math.cos(r(c)),x=Math.cos(r(a))*Math.sin(r(c))-Math.sin(r(a))*Math.cos(r(c))*Math.cos(r(d-b));return (Math.atan2(y,x)*180/Math.PI+360)%360};
+const tOf=p=>{const a=photosOf(p.id).map(x=>x.taken).filter(Boolean).sort();return a.length?Date.parse(a[0]):null};
+function segments(){
+  // trajets : endroits de même déplacement et même projet, en ordre chronologique, coupés quand plus de 12 h séparent deux photos
+  const groups={},segs=[];
+  D.places.forEach(p=>{if(!TRAVEL[p.travel])return;const t=tOf(p);if(t==null)return;const k=p.travel+'|'+(p.projectIds||[]).join(',');(groups[k]=groups[k]||[]).push([t,p])});
+  Object.values(groups).forEach(g=>{g.sort((a,b)=>a[0]-b[0]);let cur=[];g.forEach(([t,p],i)=>{if(i&&t-g[i-1][0]>12*3600e3){if(cur.length>1)segs.push(cur);cur=[]}cur.push(p)});if(cur.length>1)segs.push(cur)});
+  return segs;
+}
+function headings(){
+  // cap de déplacement : GPSTrack des photos, sinon calculé d'un endroit au suivant (même déplacement, même projet, ordre chronologique)
+  const out=new Map(),groups={};
+  D.places.forEach(p=>{if(!TRAVEL[p.travel])return;const t=tOf(p);if(t==null)return;const k=p.travel+'|'+(p.projectIds||[]).join(',');(groups[k]=groups[k]||[]).push([t,p])});
+  Object.values(groups).forEach(g=>{g.sort((a,b)=>a[0]-b[0]);
+    g.forEach(([t,p],i)=>{
+      const tr=photosOf(p.id).map(x=>parseFloat(x.meta&&x.meta.GPSTrack)).find(v=>isFinite(v));
+      if(isFinite(tr)){out.set(p.id,tr);return}
+      const ok=(q,dt)=>q&&Math.abs(dt)<12*3600e3&&hav(p.lat,p.lng,q.lat,q.lng)>50;
+      const nx=g[i+1],pv=g[i-1];
+      if(nx&&ok(nx[1],nx[0]-t))out.set(p.id,brg(p.lat,p.lng,nx[1].lat,nx[1].lng));
+      else if(pv&&ok(pv[1],t-pv[0]))out.set(p.id,brg(pv[1].lat,pv[1].lng,p.lat,p.lng));
+    })});
+  return out;
+}
+const PLANE='M12 1.5c.9 0 1.4.8 1.4 1.8V9l8.1 4.8v2.1l-8.1-2.4v5.1l2.4 1.7v1.6L12 21l-3.8.9v-1.6l2.4-1.7v-5.1l-8.1 2.4v-2.1L10.6 9V3.3c0-1 .5-1.8 1.4-1.8z';
+const travelIcon=(k,hd,sel)=>{const v=TRAVEL[k];
+  const inner=k==='vol'?`<svg width="22" height="22" viewBox="0 0 24 24" style="transform:rotate(${hd}deg)"><path d="${PLANE}" fill="#fff" stroke="#0b3b4a" stroke-width=".8"/></svg>`
+    :`<span style="font-size:14px;line-height:1">${v.e}</span><svg width="40" height="40" viewBox="-20 -20 40 40" style="position:absolute;left:-5px;top:-5px;transform:rotate(${hd}deg);overflow:visible"><path d="M0,-20 L6,-12 L-6,-12 Z" fill="${v.c}" stroke="#fff" stroke-width="1.5"/></svg>`;
+  return L.divIcon({className:'tpin'+(sel?' sel':''),html:`<div style="position:relative;width:30px;height:30px;border-radius:50%;background:${v.c};border:2px solid #fff;box-shadow:0 2px 6px #0007;display:flex;align-items:center;justify-content:center;${sel?'outline:3px solid var(--or);':''}">${inner}</div>`,iconSize:[30,30],iconAnchor:[15,15]})};
 const pinIcon=(c,sel,em)=>L.divIcon({className:'pin'+(sel?' sel':''),html:`<span style="background:${c}">${em?`<b style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;transform:rotate(45deg);font-size:13px;line-height:1">${em}</b>`:''}</span>`,iconSize:[30,30],iconAnchor:[13,30]});
 let outAdd=false,lastPin={};
 let fMode='all',nearR=null,curOut=null;
@@ -440,11 +469,18 @@ const visible=p=>{
   if(TRAVEL[p.travel])return !hidden.has('tr_'+p.travel);
   return !(hidden.has(p.priority==='haute'?'haute':p.status));
 };
+const trkL=L.layerGroup().addTo(map);
+function drawTracks(){
+  trkL.clearLayers();
+  segments().forEach(seg=>{const v=seg.filter(visible);if(v.length<2)return;const c=TRAVEL[v[0].travel].c,fly=v[0].travel==='vol';
+    L.polyline(v.map(p=>[p.lat,p.lng]),{color:'#fff',weight:fly?5:7,opacity:.7,interactive:false}).addTo(trkL);
+    L.polyline(v.map(p=>[p.lat,p.lng]),{color:c,weight:fly?3:4,opacity:.95,dashArray:fly?'8 8':null,interactive:false}).addTo(trkL)});
+}
 function drawMarkers(){
-  mk.clearLayers();
+  mk.clearLayers();const HD=headings();drawTracks();
   D.places.filter(visible).forEach(p=>{
     const oo=outById(curOut),inOut=!!(oo&&(oo.placeIds||[]).includes(p.id));
-    const m=L.marker([p.lat,p.lng],{icon:pinIcon(colorOf(p),p.id===openId||(outAdd&&inOut),TRAVEL[p.travel]?.e),draggable:moving===p.id,title:p.name||'',opacity:outAdd&&!inOut?.6:1});
+    const m=L.marker([p.lat,p.lng],{icon:TRAVEL[p.travel]&&HD.has(p.id)?travelIcon(p.travel,HD.get(p.id),p.id===openId||(outAdd&&inOut)):pinIcon(colorOf(p),p.id===openId||(outAdd&&inOut),TRAVEL[p.travel]?.e),draggable:moving===p.id,title:p.name||'',opacity:outAdd&&!inOut?.6:1});
     m.on('click',()=>{if(outAdd&&oo){oo.placeIds=oo.placeIds||[];inOut?oo.placeIds.splice(oo.placeIds.indexOf(p.id),1):oo.placeIds.push(p.id);touch(oo);drawOutBar();toast((inOut?'Retiré de la sortie : ':'Ajouté à la sortie : ')+(p.name||'endroit'),1500);return}
       if(lastPin.id===p.id&&lastPin.tm){clearTimeout(lastPin.tm);lastPin={};editAngles(p);return}
       clearTimeout(lastPin.tm);lastPin={id:p.id,tm:setTimeout(()=>{lastPin={};openPlace(p.id)},300)}});
@@ -879,7 +915,7 @@ function lensChange(x,el){
 }
 
 /* ---------- Métadonnées ---------- */
-const META=[['Make','Marque'],['Model','Appareil'],['LensMake','Marque de l’objectif'],['LensModel','Objectif'],['FocalLength','Focale réelle (mm)'],['FocalLengthIn35mmFormat','Focale éq. 35 mm'],['FNumber','Ouverture (f/)'],['ExposureTime','Vitesse'],['ISO','ISO'],['ExposureCompensation','Correction d’exposition'],['DateTimeOriginal','Prise de vue'],['GPSImgDirection','Direction (°)'],['GPSAltitude','Altitude (m)'],['latitude','Latitude'],['longitude','Longitude'],['ExifImageWidth','Largeur originale'],['ExifImageHeight','Hauteur originale'],['Software','Logiciel'],['Artist','Auteur'],['Copyright','Droits']];
+const META=[['Make','Marque'],['Model','Appareil'],['LensMake','Marque de l’objectif'],['LensModel','Objectif'],['FocalLength','Focale réelle (mm)'],['FocalLengthIn35mmFormat','Focale éq. 35 mm'],['FNumber','Ouverture (f/)'],['ExposureTime','Vitesse'],['ISO','ISO'],['ExposureCompensation','Correction d’exposition'],['DateTimeOriginal','Prise de vue'],['GPSImgDirection','Direction (°)'],['GPSTrack','Cap du déplacement (°)'],['GPSSpeed','Vitesse GPS'],['GPSAltitude','Altitude (m)'],['latitude','Latitude'],['longitude','Longitude'],['ExifImageWidth','Largeur originale'],['ExifImageHeight','Hauteur originale'],['Software','Logiciel'],['Artist','Auteur'],['Copyright','Droits']];
 function pickMeta(m){const o={};META.forEach(([k])=>{let v=m[k];if(v==null||v==='')return;if(v instanceof Date)v=isNaN(v)?null:v.toISOString();else if(typeof v==='number')v=Math.round(v*100000)/100000;else if(typeof v!=='string')v=String(v);if(v!=null)o[k]=v});const kw=kwOf(m);if(kw.length)o.Keywords=kw.join(', ');return o}
 const fmtMeta=(k,v)=>k==='ExposureTime'&&+v<1?'1/'+Math.round(1/+v)+' s':k==='ExposureTime'?v+' s':k==='DateTimeOriginal'?new Date(v).toLocaleString('fr-CA'):String(v);
 function showMeta(x,after){
@@ -1145,7 +1181,7 @@ async function buildExport(pl,ph,o){
     const places=[...pl].sort((a,b)=>first(a).localeCompare(first(b)));
     const total=ph.length;let done=0;
     prog(`Préparation des photos 0 / ${total}`,0);
-    const out=[];
+    const out=[],HD=headings();
     for(const p of places){
       const list=(byPlace.get(p.id)||[]).sort((a,b)=>(a.taken||'').localeCompare(b.taken||''));
       const photos=[];
@@ -1159,7 +1195,7 @@ async function buildExport(pl,ph,o){
         }));
         photos.push(...part.filter(Boolean));
       }
-      out.push({name:p.name||'',address:o.addr?(p.address||''):'',lat:p.lat,lng:p.lng,cat:p.category||'',tr:TRAVEL[p.travel]?{e:TRAVEL[p.travel].e,t:TRAVEL[p.travel].t,c:TRAVEL[p.travel].c}:null,desc:p.description||'',notes:o.notes?[p.notes,p.ideas].filter(Boolean).join('\n\n'):'',kw:(p.keywords||[]).slice(0,12),photos});
+      out.push({name:p.name||'',address:o.addr?(p.address||''):'',lat:p.lat,lng:p.lng,cat:p.category||'',tr:TRAVEL[p.travel]?{e:TRAVEL[p.travel].e,t:TRAVEL[p.travel].t,c:TRAVEL[p.travel].c,hd:HD.has(p.id)?Math.round(HD.get(p.id)):null}:null,desc:p.description||'',notes:o.notes?[p.notes,p.ideas].filter(Boolean).join('\n\n'):'',kw:(p.keywords||[]).slice(0,12),photos});
     }
     prog('Création du fichier…',1);
     let logo='';try{logo=await blobToDataUrl(await (await fetch('logo-64.png')).blob())}catch(e){}
@@ -1239,8 +1275,11 @@ if(window.L){
   sat=L.layerGroup([L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Esri'}),L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:19})]);
   D.places.forEach((p,i)=>{
     p.photos.forEach(x=>{if(x.dir!=null){L.marker([x.lat,x.lng],{icon:L.divIcon({className:'cone',html:coneSvg(x.dir,110,x.fov,x.mm),iconSize:[110,110],iconAnchor:[55,55]}),interactive:false,zIndexOffset:-500}).addTo(map)}});
-    const m=L.marker([p.lat,p.lng],{icon:L.divIcon({className:'pinN',html:'<div class="num"'+(p.tr?' style="background:'+p.tr.c+'"':'')+'>'+(i+1)+'</div>',iconSize:[28,28],iconAnchor:[14,14]}),title:p.name||('Endroit '+(i+1))}).addTo(map);
+    const m=L.marker([p.lat,p.lng],{icon:L.divIcon({className:'pinN',html:'<div class="num"'+(p.tr?' style="position:relative;background:'+p.tr.c+'"':'')+'>'+(i+1)+(p.tr&&p.tr.hd!=null?'<svg width="40" height="40" viewBox="-20 -20 40 40" style="position:absolute;left:-8px;top:-8px;transform:rotate('+p.tr.hd+'deg);overflow:visible;pointer-events:none"><path d="M0,-21 L6,-13 L-6,-13 Z" fill="'+p.tr.c+'" stroke="#fff" stroke-width="1.5"/></svg>':'')+'</div>',iconSize:[28,28],iconAnchor:[14,14]}),title:p.name||('Endroit '+(i+1))}).addTo(map);
     m.on('click',()=>openP(i));mk.push(m)});
+  const G={};D.places.forEach(p=>{if(!p.tr)return;const t=Date.parse((p.photos[0]||{}).taken||'');if(isNaN(t))return;(G[p.tr.t]=G[p.tr.t]||[]).push([t,p])});
+  Object.values(G).forEach(g=>{g.sort((a,b)=>a[0]-b[0]);let cur=[];const draw=()=>{if(cur.length<2)return;const c=cur[0].tr.c,fly=cur[0].tr.t==='En vol',ll=cur.map(p=>[p.lat,p.lng]);L.polyline(ll,{color:'#fff',weight:fly?5:7,opacity:.7,interactive:false}).addTo(map);L.polyline(ll,{color:c,weight:fly?3:4,dashArray:fly?'8 8':null,interactive:false}).addTo(map)};
+    g.forEach(([t,p],i)=>{if(i&&t-g[i-1][0]>12*3600e3){draw();cur=[]}cur.push(p)});draw()});
   const pts=D.places.map(p=>[p.lat,p.lng]);if(pts.length>1)map.fitBounds(pts,{padding:[60,60],maxZoom:16});else if(pts.length)map.setView(pts[0],16);else map.setView([45.25,-74.13],10);
 }
 $('bSat').onclick=()=>{if(!map)return;isSat=!isSat;if(isSat){map.removeLayer(osm);sat.addTo(map)}else{map.removeLayer(sat);osm.addTo(map)}$('bSat').classList.toggle('on',isSat)};
