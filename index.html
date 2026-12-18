@@ -264,7 +264,7 @@ h3{font:600 14px Montserrat,sans-serif;color:var(--or);margin:18px 0 8px;letter-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 {
-const VERSION='0.7.6';
+const VERSION='0.7.9';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -477,7 +477,7 @@ function drawTracks(){
     L.polyline(v.map(p=>[p.lat,p.lng]),{color:c,weight:fly?3:4,opacity:.95,dashArray:fly?'8 8':null,interactive:false}).addTo(trkL)});
 }
 function drawMarkers(){
-  mk.clearLayers();const HD=headings();drawTracks();
+  mk.clearLayers();const HD=headings();drawTracks();drawLegend();
   D.places.filter(visible).forEach(p=>{
     const oo=outById(curOut),inOut=!!(oo&&(oo.placeIds||[]).includes(p.id));
     const m=L.marker([p.lat,p.lng],{icon:TRAVEL[p.travel]&&HD.has(p.id)?travelIcon(p.travel,HD.get(p.id),p.id===openId||(outAdd&&inOut)):pinIcon(colorOf(p),p.id===openId||(outAdd&&inOut),TRAVEL[p.travel]?.e),draggable:moving===p.id,title:p.name||'',opacity:outAdd&&!inOut?.6:1});
@@ -1164,7 +1164,7 @@ function openExport(){
   if(!pl.length){toast('Aucun endroit à exporter dans ce projet.');return}
   const b=modal(`<h2>Exporter en page web</h2>
     <p class="sub">${P?'Projet « '+esc(P.name)+' »':'Toutes mes images'} : ${pl.length} endroit${pl.length>1?'s':''}, ${ph.length} photo${ph.length>1?'s':''}.<br>Un seul fichier .html à ouvrir dans n’importe quel navigateur, à envoyer ou à mettre dans ton Drive. Ta clé et tes autres projets n’y sont pas.</p>
-    <label class="opt" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="exTitle" checked style="width:22px;height:22px"> Titre : <input id="exName" value="${esc(P?P.name:'Mes photos')}" style="flex:1"></label>
+    <label class="f">Titre de la page<input id="exName" value="${esc(P?P.name:'Mes photos')}"></label>
     <label class="opt" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="exCones" checked style="width:22px;height:22px"> Montrer les cônes de prise de vue</label>
     <label class="opt" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="exAddr" checked style="width:22px;height:22px"> Montrer les adresses</label>
     <label class="opt" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="exNotes" style="width:22px;height:22px"> Inclure mes notes personnelles et idées</label>
@@ -1271,7 +1271,9 @@ if(!window.L){document.getElementById('map').innerHTML='<p style="padding:20px">
 let map,osm,sat,isSat=false;const mk=[];
 if(window.L){
   map=L.map('map',{zoomControl:true});
-  osm=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+  // fichier ouvert depuis l'ordinateur : les serveurs OpenStreetMap refusent ; on utilise CARTO (données OpenStreetMap), puis Esri en secours
+  osm=L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',{subdomains:'abcd',maxZoom:20,attribution:'© OpenStreetMap · © CARTO'}).addTo(map);
+  let tErr=0;osm.on('tileerror',()=>{if(++tErr===6&&!isSat){map.removeLayer(osm);osm=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Esri'}).addTo(map)}});
   sat=L.layerGroup([L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Esri'}),L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:19})]);
   D.places.forEach((p,i)=>{
     p.photos.forEach(x=>{if(x.dir!=null){L.marker([x.lat,x.lng],{icon:L.divIcon({className:'cone',html:coneSvg(x.dir,110,x.fov,x.mm),iconSize:[110,110],iconAnchor:[55,55]}),interactive:false,zIndexOffset:-500}).addTo(map)}});
