@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>SANDALAU Photo Explorer</title>
 <meta name="description" content="SANDALAU Photo Explorer — Découvrir. Explorer. Photographier.">
 <meta name="theme-color" content="#142D3E">
@@ -19,8 +19,11 @@
 <style>
 :root{--nuit:#142D3E;--nuit2:#1c3a4f;--nuit3:#0d1f2b;--or:#C6AA75;--blanc:#fff;--ink:#eef2f5;--mute:#9fb0bd;--line:#2a4a60;--danger:#e0453a;--top:env(safe-area-inset-top);--bot:env(safe-area-inset-bottom)}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:var(--nuit3);color:var(--ink);font:16px/1.45 Inter,system-ui,-apple-system,sans-serif;overflow:hidden}
+html,body{max-width:100vw;overflow-x:hidden;margin:0;height:100%;background:var(--nuit3);color:var(--ink);font:16px/1.45 Inter,system-ui,-apple-system,sans-serif;overflow:hidden}
 button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+input,select,textarea{font-size:16px!important;max-width:100%}
+.panel,.pb,#modal>div,#dirBar,#oBar,#pres{max-width:100vw;overflow-x:hidden}
+.lens select{max-width:100%}
 button{cursor:pointer;border:0;background:none}
 :focus-visible{outline:3px solid var(--or);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -260,7 +263,7 @@ h3{font:600 14px Montserrat,sans-serif;color:var(--or);margin:18px 0 8px;letter-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 {
-const VERSION='0.6.2';
+const VERSION='0.6.5';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -422,7 +425,7 @@ let hidden=new Set(),openId=null,moving=null,addMode=false,tempMk=null;
 const colorOf=p=>p.priority==='haute'?RED:(STATUS[p.status]||STATUS.a_photographier).c;
 const pinIcon=(c,sel)=>L.divIcon({className:'pin'+(sel?' sel':''),html:`<span style="background:${c}"></span>`,iconSize:[30,30],iconAnchor:[13,30]});
 let outAdd=false;
-let fMode=(()=>{try{return localStorage.getItem('sandalau-filtre')||'all'}catch(e){return 'all'}})(),nearR=null,curOut=null;
+let fMode='all',nearR=null,curOut=null;
 const toVisit=p=>p.status==='a_photographier'||p.status==='a_revisiter'||p.priority==='haute';
 const FMODES={all:'Tout',visit:'À visiter',done:'Déjà photographié'};
 const outById=id=>(D.outings||[]).find(o=>o.id===id);
@@ -459,8 +462,8 @@ function drawArrows(){
   const pres=document.body.classList.contains('present');
   if(!conesOn&&!pres||map.getZoom()<(pres?13:15))return;
   const shots=presShots();
-  D.places.forEach(p=>{if(p.shotDir==null||!visible(p))return;const n=shots.indexOf(p)+1;
-    L.marker([p.lat,p.lng],{icon:L.divIcon({className:'arrow',html:coneSvg(p.shotDir,100,p.shotF35?fovOf(p.shotF35,3,2):null,p.shotF35,'#8e5bd6',curProj&&n?n+(p.shotF35?' · '+p.shotF35+' mm':''):''),iconSize:[100,100],iconAnchor:[50,50]}),zIndexOffset:-400,title:'Prise prévue — '+(p.name||'')})
+  D.places.forEach(p=>{if(p.shotDir==null||!visible(p))return;const n=shots.indexOf(p)+1,sf=p.shotF35||(photosOf(p.id).find(x=>x.f35)||{}).f35||null;
+    L.marker([p.lat,p.lng],{icon:L.divIcon({className:'arrow',html:coneSvg(p.shotDir,100,sf?fovOf(sf,3,2):null,sf,'#8e5bd6',curProj&&n?n+(sf?' · '+sf+' mm':''):''),iconSize:[100,100],iconAnchor:[50,50]}),zIndexOffset:-400,title:'Prise prévue — '+(p.name||'')})
       .on('click',()=>editShot(p)).addTo(arL)});
   if(pres)return;
   D.photos.forEach(x=>{
@@ -492,7 +495,7 @@ const projById=id=>(D.projects||[]).find(p=>p.id===id);
 const inMain=p=>!(p.projectIds||[]).length||!!p.inMain;
 const inProj=p=>curProj?(p.projectIds||[]).includes(curProj):inMain(p);
 const photoInProj=x=>{const p=placeById(x.placeId),pid=x.projectId&&projById(x.projectId)?x.projectId:null;return curProj?(pid===curProj||!!(p&&(p.projectIds||[]).includes(curProj))):(!pid&&(!p||inMain(p)))};
-function setProj(id){curProj=id&&projById(id)?id:null;try{curProj?localStorage.setItem('sandalau-proj',curProj):localStorage.removeItem('sandalau-proj')}catch(e){}
+function setProj(id){curProj=id&&projById(id)?id:null;fMode='all';nearR=null;if(nearCircle){map.removeLayer(nearCircle);nearCircle=null}$('near').classList.add('hide');drawFChip();try{curProj?localStorage.setItem('sandalau-proj',curProj):localStorage.removeItem('sandalau-proj')}catch(e){}
   const P=projById(curProj);$('projBtn').textContent=P?'📁 '+P.name:'📁 Toutes mes images';$('projBtn').classList.toggle('on',!!P);
   closeSheet();refresh();const pl=D.places.filter(inProj);if(pl.length)map.fitBounds(pl.map(p=>[p.lat,p.lng]),{maxZoom:17,padding:[50,50]})}
 function projFolder(P){return [(P.date||today()).slice(0,7),P.client,P.name].filter(Boolean).join(' – ').replace(/[\\/:*?"<>|]/g,'-')}
@@ -980,7 +983,7 @@ $('bMenu').onclick=()=>{
     if(m==='outs')showView('outs');
     if(m==='pres'){if(!P){toast('Ouvre d’abord un projet avec le bouton 📁 en haut.');return}startPresent()}};
 };
-function setFilter(m){fMode=FMODES[m]?m:'all';try{localStorage.setItem('sandalau-filtre',fMode)}catch(e){}drawFChip();refresh();if(fMode!=='all')toast('Carte : '+FMODES[fMode]+' seulement.',2000)}
+function setFilter(m){fMode=FMODES[m]?m:'all';try{localStorage.removeItem('sandalau-filtre')}catch(e){}drawFChip();refresh();if(fMode!=='all')toast('Carte : '+FMODES[fMode]+' seulement.',2000)}
 function drawFChip(){const parts=[];const o=outById(curOut);
   if(fMode!=='all'&&!o)parts.push(`👁 ${FMODES[fMode]} <button data-fc="f" aria-label="Enlever le filtre">✕</button>`);
   if(nearR&&!o)parts.push(`📍 ${fDist(nearR)} <button data-fc="n" aria-label="Enlever">✕</button>`);
@@ -1043,7 +1046,7 @@ function editOuting(o){
       if(isNew){openOuting(o.id);setFilter('visit');outAdd=true;drawOutBar();refresh();toast('Sortie créée. Touche les endroits à visiter pour les ajouter, puis « Terminé ».',6000)}else{drawOutings();drawOutBar()}}};
 }
 function openOuting(id){curOut=id;outAdd=false;showView('map');closeSheetKeep();drawOutBar();refresh();const o=outById(id),pl=D.places.filter(p=>(o.placeIds||[]).includes(p.id));if(pl.length)map.fitBounds(pl.map(p=>[p.lat,p.lng]),{maxZoom:16,padding:[60,60]})}
-function closeOuting(){curOut=null;outAdd=false;drawOutBar();refresh()}
+function closeOuting(){curOut=null;outAdd=false;fMode='all';drawOutBar();refresh()}
 function drawOutBar(){const o=outById(curOut);$('oBar').classList.toggle('hide',!o);drawFChip();if(!o)return;const n=(o.placeIds||[]).length;
   $('oBarT').textContent='🧭 '+o.name+' · '+n+' endroit'+(n>1?'s':'')+(o.moment?' · '+o.moment:'')+(outAdd?' — touche les marqueurs pour ajouter ou retirer':'');
   $('oAdd').textContent=outAdd?'✓ Terminé':'＋ Ajouter des endroits';$('oAdd').classList.toggle('or',true)}
