@@ -73,6 +73,7 @@ button{cursor:pointer;border:0;background:none}
 </style>
 <div id="map"></div>
 <div id="tools">
+  <button class="fab" id="bMenu" title="Menu" aria-label="Menu">☰</button>
   <button class="fab" id="bLocate" title="Ma position" aria-label="Recentrer sur ma position">◎</button>
   <button class="fab" id="bCones" title="Afficher ou masquer les cônes" aria-label="Afficher ou masquer les cônes de prise de vue">◭</button>
   <button class="fab" id="bLayer" title="Plan / satellite" aria-label="Changer de fond de carte">🛰</button>
@@ -80,6 +81,32 @@ button{cursor:pointer;border:0;background:none}
 </div>
 <div id="legend"></div>
 <div id="hint" class="hide"></div>
+<style>
+#fChip{position:fixed;z-index:950;left:10px;top:calc(var(--top) + 66px);background:var(--or);color:var(--nuit);border-radius:16px;padding:6px 12px;font-weight:600;font-size:14px;box-shadow:0 4px 12px #0007;display:flex;gap:8px;align-items:center}
+#fChip button{font-weight:700}
+#oBar{position:fixed;z-index:1240;left:10px;right:10px;bottom:calc(var(--bot) + 84px);background:var(--nuit);border:1px solid var(--or);border-radius:16px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;max-width:620px;margin:0 auto;box-shadow:0 8px 24px #0008}
+#oBar b{flex:1 1 100%;color:var(--blanc)}
+.nrow{display:flex;gap:10px;align-items:center;width:100%;text-align:left;padding:8px 0;border-bottom:1px solid var(--line)}
+.nrow img{width:52px;height:52px;border-radius:8px;object-fit:cover;background:var(--nuit2);flex:none}
+.nrow i{width:12px;height:12px;border-radius:50%;flex:none}
+.nrow .d{margin-left:auto;color:var(--or);font-weight:600;white-space:nowrap}
+#pres{position:fixed;z-index:1270;left:12px;top:calc(var(--top) + 12px);width:min(380px,calc(100% - 24px));max-height:calc(100% - 24px - var(--top));overflow:auto;background:#142D3Ef2;border:1px solid var(--or);border-radius:16px;padding:14px 16px;box-shadow:0 10px 30px #0009}
+#pres h2{font:700 20px Montserrat,sans-serif;margin:6px 0 2px;color:var(--blanc)}
+#pres ol{padding-left:20px;margin:10px 0}
+#pres li{margin:0 0 10px}
+body.present .pin,body.present .me{display:none}
+body.present #top,body.present #nav,body.present #tools,body.present #legend,body.present #fChip,body.present #oBar,body.present #sheet,body.present #results{display:none!important}
+@media print{
+  body{background:#fff}
+  #top,#nav,#tools,#legend,#fChip,#oBar,#sheet,#results,#toast,#prog,#modal,.leaflet-control-container,#presBtns{display:none!important}
+  #pres{position:absolute;left:0;top:0;width:34%;max-height:none;background:#fff;color:#142D3E;border:0;box-shadow:none}
+  #pres h2,#pres b{color:#142D3E}
+  #map{left:35%!important;width:65%!important}
+}
+</style>
+<div id="fChip" class="hide"></div>
+<div id="oBar" class="hide"><b id="oBarT"></b><button class="btn or" id="oAdd">＋ Ajouter des endroits</button><button class="btn" id="oList">Liste de la sortie</button><button class="btn" id="oRoute">🚗 Itinéraire</button><button class="btn" id="oClose">Fermer la sortie</button></div>
+<div id="pres" class="hide"></div>
 <style>
 #dirBar{position:fixed;z-index:1260;left:10px;right:10px;bottom:calc(var(--bot) + 84px);background:var(--nuit);border:1px solid var(--or);border-radius:16px;padding:12px 14px;box-shadow:0 8px 24px #0008;display:flex;flex-wrap:wrap;gap:8px;align-items:center;max-width:620px;margin:0 auto}
 #dirBar b{display:block;font:600 16px Inter;color:var(--blanc)}
@@ -177,6 +204,16 @@ h3{font:600 14px Montserrat,sans-serif;color:var(--or);margin:18px 0 8px;letter-
   <div class="pb" id="pList"></div>
 </section>
 
+<section id="near" class="panel hide" aria-label="Autour de moi">
+  <div class="ph"><h2>Autour de moi</h2><button class="x" id="nClose" aria-label="Fermer">✕</button></div>
+  <div class="pb" id="nBody"></div>
+</section>
+
+<section id="outs" class="panel full hide" aria-label="Sorties">
+  <div class="ph"><h2>Sorties</h2><button class="btn or" id="oNew">＋ Nouvelle sortie</button><button class="x" id="osClose" aria-label="Fermer">✕</button></div>
+  <div class="pb" id="oListBody"></div>
+</section>
+
 <section id="set" class="panel full hide" aria-label="Réglages">
   <div class="ph"><h2>Réglages</h2><button class="x" id="sClose" aria-label="Fermer">✕</button></div>
   <div class="pb" id="setBody"></div>
@@ -223,7 +260,7 @@ h3{font:600 14px Montserrat,sans-serif;color:var(--or);margin:18px 0 8px;letter-
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 {
-const VERSION='0.5.2';
+const VERSION='0.6';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -252,7 +289,7 @@ const idb=(()=>{let p;
 let cfg={url:'',key:''};
 try{cfg=JSON.parse(localStorage.getItem('sandalau-cfg'))||cfg}catch(e){}
 const saveCfg=()=>{try{localStorage.setItem('sandalau-cfg',JSON.stringify(cfg))}catch(e){}};
-const blank=()=>({rev:0,places:[],photos:[],projects:[],categories:CATS.slice(),keywords:KWS.slice(),lists_upd:'',del:{},prefs:{}});
+const blank=()=>({rev:0,places:[],photos:[],projects:[],outings:[],categories:CATS.slice(),keywords:KWS.slice(),lists_upd:'',del:{},prefs:{}});
 let D=blank();
 
 /* ---------- Petits outils d'interface ---------- */
@@ -279,7 +316,7 @@ function merge(a,b){
   const del={...(a.del||{})};for(const k in (b.del||{}))if(!del[k]||b.del[k]>del[k])del[k]=b.del[k];
   const m=k=>{const map=new Map();[...(a[k]||[]),...(b[k]||[])].forEach(x=>{const o=map.get(x.id);if(!o||(x.upd||'')>(o.upd||''))map.set(x.id,x)});return[...map.values()].filter(x=>!(del[x.id]&&del[x.id]>=(x.upd||'')))};
   const L=(a.lists_upd||'')>=(b.lists_upd||'')?a:b;
-  return{rev:Math.max(a.rev||0,b.rev||0),places:m('places'),photos:m('photos'),projects:m('projects'),categories:L.categories||CATS.slice(),keywords:L.keywords||KWS.slice(),lists_upd:L.lists_upd||'',del,prefs:{...(b.prefs||{}),...(a.prefs||{})}};
+  return{rev:Math.max(a.rev||0,b.rev||0),places:m('places'),photos:m('photos'),projects:m('projects'),outings:m('outings'),categories:L.categories||CATS.slice(),keywords:L.keywords||KWS.slice(),lists_upd:L.lists_upd||'',del,prefs:{...(b.prefs||{}),...(a.prefs||{})}};
 }
 let saveT,syncing=false;
 function changed(){idb.set('data',D);syncState(cfg.url?'busy':'local');clearTimeout(saveT);saveT=setTimeout(sync,900);refresh()}
@@ -384,12 +421,25 @@ const mk=L.layerGroup().addTo(map);
 let hidden=new Set(),openId=null,moving=null,addMode=false,tempMk=null;
 const colorOf=p=>p.priority==='haute'?RED:(STATUS[p.status]||STATUS.a_photographier).c;
 const pinIcon=(c,sel)=>L.divIcon({className:'pin'+(sel?' sel':''),html:`<span style="background:${c}"></span>`,iconSize:[30,30],iconAnchor:[13,30]});
-const visible=p=>inProj(p)&&!(hidden.has(p.priority==='haute'?'haute':p.status));
+let outAdd=false;
+let fMode=(()=>{try{return localStorage.getItem('sandalau-filtre')||'all'}catch(e){return 'all'}})(),nearR=null,curOut=null;
+const toVisit=p=>p.status==='a_photographier'||p.status==='a_revisiter'||p.priority==='haute';
+const FMODES={all:'Tout',visit:'À visiter',done:'Déjà photographié'};
+const outById=id=>(D.outings||[]).find(o=>o.id===id);
+const visible=p=>{
+  const o=outById(curOut);if(o&&!outAdd)return (o.placeIds||[]).includes(p.id);
+  if(!inProj(p))return false;
+  if(fMode==='visit'&&!toVisit(p))return false;
+  if(fMode==='done'&&p.status!=='photographie')return false;
+  if(nearR&&me&&hav(me.lat,me.lng,p.lat,p.lng)>nearR)return false;
+  return !(hidden.has(p.priority==='haute'?'haute':p.status));
+};
 function drawMarkers(){
   mk.clearLayers();
   D.places.filter(visible).forEach(p=>{
-    const m=L.marker([p.lat,p.lng],{icon:pinIcon(colorOf(p),p.id===openId),draggable:moving===p.id,title:p.name||''});
-    m.on('click',()=>openPlace(p.id));
+    const oo=outById(curOut),inOut=!!(oo&&(oo.placeIds||[]).includes(p.id));
+    const m=L.marker([p.lat,p.lng],{icon:pinIcon(colorOf(p),p.id===openId||(outAdd&&inOut)),draggable:moving===p.id,title:p.name||'',opacity:outAdd&&!inOut?.6:1});
+    m.on('click',()=>{if(outAdd&&oo){oo.placeIds=oo.placeIds||[];inOut?oo.placeIds.splice(oo.placeIds.indexOf(p.id),1):oo.placeIds.push(p.id);touch(oo);drawOutBar();toast((inOut?'Retiré de la sortie : ':'Ajouté à la sortie : ')+(p.name||'endroit'),1500);return}openPlace(p.id)});
     if(moving===p.id)m.on('dragend',e=>{const ll=e.target.getLatLng();p.lat=ll.lat;p.lng=ll.lng;touch(p);toast('Nouvelle position enregistrée.')});
     m.addTo(mk);
   });
@@ -400,16 +450,19 @@ const dirTxt=d=>d==null?'':DIRS[Math.round(((d%360)+360)%360/45)%8]+' ('+Math.ro
 const FOV0=50;
 const fovOf=(f35,w,h)=>f35>0?Math.round(2*Math.atan(((w||3)>=(h||2)?36:24)/(2*f35))*180/Math.PI):null;
 const lensTxt=x=>x.fov==null?'Champ de vision inconnu (≈ '+FOV0+'°)':(x.fov>=70?'Grand-angle':x.fov>=35?'Normal':x.fov>=15?'Téléobjectif':'Long téléobjectif')+' · '+x.fov+'°'+(x.f35?' ('+x.f35+' mm éq.'+(x.f35src==='calcul'&&x.fl?', '+x.fl+' mm réels':'')+')':'');
-function coneSvg(d,sz=64,fov,mm,col='#C6AA75'){const r=sz/2-2,h=Math.min(170,Math.max(4,fov??FOV0))/2*Math.PI/180,sx=(r*Math.sin(h)).toFixed(1),sy=(-r*Math.cos(h)).toFixed(1);return `<svg width="${sz}" height="${sz}" viewBox="${-sz/2} ${-sz/2} ${sz} ${sz}" style="overflow:visible">${d==null?'':`<g transform="rotate(${d})"><path d="M0,0 L${-sx},${sy} A${r},${r} 0 0 1 ${sx},${sy} Z" fill="${col}" fill-opacity=".55" stroke="#fff" stroke-width="1.5"${fov==null?' stroke-dasharray="4 3"':''}/><path d="M0,${-r*0.35} L0,${-r*0.92}" stroke="#142D3E" stroke-width="2.5" stroke-linecap="round"/><path d="M-5,${-r*0.78} L0,${-r*0.95} L5,${-r*0.78}" fill="none" stroke="#142D3E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></g>`}<circle r="5" fill="#C6AA75" stroke="#fff" stroke-width="2"/>${d==null&&sz<=120?`<g transform="translate(0,${r*0.62})"><rect x="-38" y="-10" width="76" height="20" rx="10" fill="#5b2a26" stroke="#C6AA75"/><text y="4" text-anchor="middle" font-size="11" font-weight="600" font-family="Inter,sans-serif" fill="#fff">Direction ?</text></g>`:''}${d!=null?(()=>{const a=d*Math.PI/180,R=sz>120?r*0.55:r*0.8,lx=(Math.sin(a)*R).toFixed(1),ly=(-Math.cos(a)*R).toFixed(1),t=mm?mm+' mm':'? mm',w=t.length*6.4+10;return `<g transform="translate(${lx},${ly})"><rect x="${-w/2}" y="-9" width="${w}" height="18" rx="9" fill="${mm?'#142D3E':'#5b2a26'}" stroke="#C6AA75" stroke-width="1"/><text y="4" text-anchor="middle" font-size="11" font-weight="600" font-family="Inter,sans-serif" fill="#fff">${t}</text></g>`})():''}</svg>`}
+function coneSvg(d,sz=64,fov,mm,col='#C6AA75',lab){const r=sz/2-2,h=Math.min(170,Math.max(4,fov??FOV0))/2*Math.PI/180,sx=(r*Math.sin(h)).toFixed(1),sy=(-r*Math.cos(h)).toFixed(1);return `<svg width="${sz}" height="${sz}" viewBox="${-sz/2} ${-sz/2} ${sz} ${sz}" style="overflow:visible">${d==null?'':`<g transform="rotate(${d})"><path d="M0,0 L${-sx},${sy} A${r},${r} 0 0 1 ${sx},${sy} Z" fill="${col}" fill-opacity=".55" stroke="#fff" stroke-width="1.5"${fov==null?' stroke-dasharray="4 3"':''}/><path d="M0,${-r*0.35} L0,${-r*0.92}" stroke="#142D3E" stroke-width="2.5" stroke-linecap="round"/><path d="M-5,${-r*0.78} L0,${-r*0.95} L5,${-r*0.78}" fill="none" stroke="#142D3E" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></g>`}<circle r="5" fill="#C6AA75" stroke="#fff" stroke-width="2"/>${d==null&&sz<=120?`<g transform="translate(0,${r*0.62})"><rect x="-38" y="-10" width="76" height="20" rx="10" fill="#5b2a26" stroke="#C6AA75"/><text y="4" text-anchor="middle" font-size="11" font-weight="600" font-family="Inter,sans-serif" fill="#fff">Direction ?</text></g>`:''}${d!=null?(()=>{const a=d*Math.PI/180,R=sz>120?r*0.55:r*0.8,lx=(Math.sin(a)*R).toFixed(1),ly=(-Math.cos(a)*R).toFixed(1),t=lab||(mm?mm+' mm':'? mm'),w=t.length*6.4+10;return `<g transform="translate(${lx},${ly})"><rect x="${-w/2}" y="-9" width="${w}" height="18" rx="9" fill="${mm?'#142D3E':'#5b2a26'}" stroke="#C6AA75" stroke-width="1"/><text y="4" text-anchor="middle" font-size="11" font-weight="600" font-family="Inter,sans-serif" fill="#fff">${t}</text></g>`})():''}</svg>`}
 const photoPos=x=>{if(x.lat!=null)return[x.lat,x.lng];const p=placeById(x.placeId);return p?[p.lat,p.lng]:null};
 let conesOn=(()=>{try{return localStorage.getItem('sandalau-cones')!=='0'}catch(e){return true}})();
 function drawArrows(){
   arL.clearLayers();
   $('bCones').classList.toggle('on',conesOn);
-  if(!conesOn||map.getZoom()<15)return;
-  D.places.forEach(p=>{if(p.shotDir==null||!visible(p))return;
-    L.marker([p.lat,p.lng],{icon:L.divIcon({className:'arrow',html:coneSvg(p.shotDir,100,p.shotF35?fovOf(p.shotF35,3,2):null,p.shotF35,'#8e5bd6'),iconSize:[100,100],iconAnchor:[50,50]}),zIndexOffset:-400,title:'Prise prévue — '+(p.name||'')})
+  const pres=document.body.classList.contains('present');
+  if(!conesOn&&!pres||map.getZoom()<(pres?13:15))return;
+  const shots=presShots();
+  D.places.forEach(p=>{if(p.shotDir==null||!visible(p))return;const n=shots.indexOf(p)+1;
+    L.marker([p.lat,p.lng],{icon:L.divIcon({className:'arrow',html:coneSvg(p.shotDir,100,p.shotF35?fovOf(p.shotF35,3,2):null,p.shotF35,'#8e5bd6',curProj&&n?n+(p.shotF35?' · '+p.shotF35+' mm':''):''),iconSize:[100,100],iconAnchor:[50,50]}),zIndexOffset:-400,title:'Prise prévue — '+(p.name||'')})
       .on('click',()=>editShot(p)).addTo(arL)});
+  if(pres)return;
   D.photos.forEach(x=>{
     if(!photoInProj(x))return;
     const p=placeById(x.placeId);if(p&&!visible(p))return;
@@ -562,6 +615,7 @@ function openPlace(id,isNew){
     <h3>Prise de vue prévue</h3>
     <div class="row" style="margin-top:0"><button class="btn ${p.shotDir!=null?'':'or'}" data-a="shot">🎯 ${p.shotDir!=null?'Modifier la prise prévue ('+esc(dirTxt(p.shotDir))+(p.shotF35?' · '+p.shotF35+' mm':'')+')':'Placer la caméra prévue'}</button>${p.shotDir!=null?'<button class="btn" data-a="noshot">Effacer</button>':''}</div>
     ${(D.projects||[]).length?`<h3>Projets</h3><div class="chips"><button type="button" class="chip ${inMain(p)?'on':''}" data-main="1">Toutes mes images</button>${D.projects.filter(P=>P.status!=='archive'||(p.projectIds||[]).includes(P.id)).map(P=>`<button type="button" class="chip ${(p.projectIds||[]).includes(P.id)?'on':''}" data-pj="${P.id}">${esc(P.name)}</button>`).join('')}</div>`:''}
+    ${(D.outings||[]).filter(o=>!o.done).length?`<h3>Sorties</h3><div class="chips">${D.outings.filter(o=>!o.done||(o.placeIds||[]).includes(p.id)).map(o=>`<button type="button" class="chip ${(o.placeIds||[]).includes(p.id)?'on':''}" data-out="${o.id}">🧭 ${esc(o.name)}</button>`).join('')}</div>`:''}
     <h3>Mots-clés</h3>${chipsHtml(D.keywords,p.keywords||[],'data-kw')}
     <label class="f">Description<textarea data-f="description">${esc(p.description)}</textarea></label>
     <label class="f">Idées de prochaines photos (angles, compositions, conditions)<textarea data-f="ideas">${esc(p.ideas)}</textarea></label>
@@ -580,6 +634,7 @@ $('sheet').addEventListener('click',e=>{
   const t=e.target.closest('button');if(!t)return;
   if(t.dataset.st){p.status=t.dataset.st;touch(p);t.parentNode.querySelectorAll('[data-st]').forEach(b=>b.classList.toggle('on',b===t));return}
   if(t.dataset.main){p.inMain=!inMain(p);if(!(p.projectIds||[]).length)p.inMain=true;t.classList.toggle('on',inMain(p));touch(p);return}
+  if(t.dataset.out){const o=outById(t.dataset.out);if(o){o.placeIds=o.placeIds||[];const i=o.placeIds.indexOf(p.id);i>=0?o.placeIds.splice(i,1):o.placeIds.push(p.id);t.classList.toggle('on');touch(o);drawOutBar()}return}
   if(t.dataset.pj){const id=t.dataset.pj;p.projectIds=p.projectIds||[];p.projectIds.includes(id)?p.projectIds.splice(p.projectIds.indexOf(id),1):p.projectIds.push(id);t.classList.toggle('on');touch(p);return}
   if(t.dataset.a==='shot'){editShot(p);return}
   if(t.dataset.a==='noshot'){p.shotDir=null;touch(p);openPlace(p.id);return}
@@ -830,7 +885,9 @@ document.addEventListener('keydown',e=>{
   if(!$('modal').classList.contains('hide')){e.stopImmediatePropagation();closeModal();return}
   if(DE||!$('lb').classList.contains('hide'))return;
   if(!$('results').classList.contains('hide')){$('results').classList.add('hide');$('q').blur();return}
-  if(!$('set').classList.contains('hide')||!$('gal').classList.contains('hide')||!$('proj').classList.contains('hide')){showView('map');return}
+  if(document.body.classList.contains('present')){stopPresent();return}
+  if(!$('near').classList.contains('hide')){closeNear();return}
+  if(!$('set').classList.contains('hide')||!$('gal').classList.contains('hide')||!$('proj').classList.contains('hide')||!$('outs').classList.contains('hide')){showView('map');return}
   if(!$('sheet').classList.contains('hide')){closeSheet();return}
   if(addMode){addMode=false;hint('')}
 });
@@ -902,6 +959,135 @@ function dirQueue(ids){
   let i=0,saved=0;const next=sv=>{if(sv)saved++;if(i>=q.length){if(saved)toast('Directions terminées.');return}const x=q[i++];startDirEdit(x,photoPos(x),next,q.length>1?'Photo '+i+' / '+q.length:'')};
   next();
 }
+
+/* ---------- Menu ---------- */
+$('bMenu').onclick=()=>{
+  const P=projById(curProj);
+  const b=modal(`<h2>Menu</h2>
+    <button class="opt" data-m="near">📍 Autour de moi<small>Les endroits près de toi, triés par distance</small></button>
+    <div style="padding:10px 0;border-bottom:1px solid var(--line)"><div class="sub" style="margin-bottom:6px">👁 Afficher sur la carte</div><div class="chips" style="margin:0">${Object.entries(FMODES).map(([k,t])=>`<button type="button" class="chip ${fMode===k?'on':''}" data-f="${k}">${t}</button>`).join('')}</div></div>
+    <button class="opt" data-m="outs">🧭 Sorties<small>Préparer une sortie photo : endroits, idées, itinéraire</small></button>
+    <button class="opt" data-m="pres">🎬 Présentation client<small>${P?'Projet « '+esc(P.name)+' »':'Ouvre d’abord un projet (📁)'}</small></button>
+    <div class="row"><button class="btn" data-x="1">Fermer</button></div>`);
+  b.onclick=e=>{const t=e.target.closest('button');if(!t)return;
+    if(t.dataset.f){setFilter(t.dataset.f);closeModal();return}
+    if(t.dataset.x){closeModal();return}
+    const m=t.dataset.m;if(!m)return;closeModal();
+    if(m==='near')openNear();
+    if(m==='outs')showView('outs');
+    if(m==='pres'){if(!P){toast('Ouvre d’abord un projet avec le bouton 📁 en haut.');return}startPresent()}};
+};
+function setFilter(m){fMode=FMODES[m]?m:'all';try{localStorage.setItem('sandalau-filtre',fMode)}catch(e){}drawFChip();refresh();if(fMode!=='all')toast('Carte : '+FMODES[fMode]+' seulement.',2000)}
+function drawFChip(){const parts=[];const o=outById(curOut);
+  if(fMode!=='all'&&!o)parts.push(`👁 ${FMODES[fMode]} <button data-fc="f" aria-label="Enlever le filtre">✕</button>`);
+  if(nearR&&!o)parts.push(`📍 ${fDist(nearR)} <button data-fc="n" aria-label="Enlever">✕</button>`);
+  $('fChip').innerHTML=parts.join(' · ');$('fChip').classList.toggle('hide',!parts.length);}
+$('fChip').onclick=e=>{const b=e.target.closest('[data-fc]');if(!b)return;if(b.dataset.fc==='f')setFilter('all');else closeNear()};
+
+/* ---------- Autour de moi ---------- */
+const RADII=[500,1000,2000,5000,10000,25000,50000];
+let nearCircle=null;
+function openNear(){
+  if(!me){toast('Recherche de ta position…');firstFix=true;startGeo();setTimeout(()=>{if(me)openNear();else toast('Position introuvable pour l’instant.')},4000);return}
+  showView('map');closeSheetKeep();
+  if(!nearR){try{nearR=+localStorage.getItem('sandalau-rayon')||2000}catch(e){nearR=2000}}
+  $('near').classList.remove('hide');drawNear();
+}
+function closeNear(){$('near').classList.add('hide');nearR=null;if(nearCircle){map.removeLayer(nearCircle);nearCircle=null}drawFChip();refresh()}
+function drawNear(){
+  if(!me||!nearR)return;
+  if(nearCircle)map.removeLayer(nearCircle);
+  nearCircle=L.circle([me.lat,me.lng],{radius:nearR,color:'#C6AA75',weight:2,fillOpacity:.06,interactive:false}).addTo(map);
+  map.fitBounds(nearCircle.getBounds(),{padding:[20,20]});
+  const all=D.places.filter(p=>inProj(p)&&hav(me.lat,me.lng,p.lat,p.lng)<=nearR).map(p=>[p,distTo(p)]).sort((a,b)=>a[1]-b[1]);
+  const vis=all.filter(([p])=>toVisit(p)),done=all.filter(([p])=>p.status==='photographie'),other=all.filter(([p])=>!toVisit(p)&&p.status!=='photographie');
+  const row=([p,d])=>{const ph=photosOf(p.id)[0];return `<button class="nrow" data-np="${p.id}"><img data-img="${esc(ph?ph.thumbId:'')}" alt=""><i style="background:${colorOf(p)}"></i><span style="min-width:0"><b>${esc(p.name||'Sans nom')}</b><small class="sub" style="display:block">${esc(p.priority==='haute'?'Prioritaire':(STATUS[p.status]||{}).t||'')}${p.category?' · '+esc(p.category):''}${photosOf(p.id).length?' · '+photosOf(p.id).length+' photo(s)':''}</small></span><span class="d">${fDist(d)}</span></button>`};
+  $('nBody').innerHTML=`<div class="chips" style="margin-top:0">${RADII.map(r=>`<button type="button" class="chip ${nearR===r?'on':''}" data-r="${r}">${r<1000?r+' m':r/1000+' km'}</button>`).join('')}</div>
+    <p class="sub" style="margin:0 0 8px">${all.length} endroit${all.length>1?'s':''} dans un rayon de ${fDist(nearR)}</p>
+    <h3>À explorer (${vis.length})</h3>${vis.map(row).join('')||'<p class="sub">Aucun.</p>'}
+    <h3>Déjà photographiés (${done.length})</h3>${done.map(row).join('')||'<p class="sub">Aucun.</p>'}
+    ${other.length?`<h3>Projets (${other.length})</h3>${other.map(row).join('')}`:''}`;
+  hydrate($('nBody'));drawFChip();refresh();
+}
+$('nBody').onclick=e=>{const r=e.target.closest('[data-r]');if(r){nearR=+r.dataset.r;try{localStorage.setItem('sandalau-rayon',nearR)}catch(err){}drawNear();return}
+  const p=e.target.closest('[data-np]');if(p){$('near').classList.add('hide');openPlace(p.dataset.np)}};
+$('nClose').onclick=closeNear;
+
+/* ---------- Sorties ---------- */
+const MOMENTS=['','Lever du soleil','Heure dorée du matin','Matin','Midi','Après-midi','Heure dorée du soir','Coucher du soleil','Heure bleue','Nuit'];
+function drawOutings(){
+  const list=(D.outings||[]).slice().sort((a,b)=>(a.done?1:0)-(b.done?1:0)||(b.date||'').localeCompare(a.date||''));
+  $('oListBody').innerHTML=list.length?list.map(o=>{const n=(o.placeIds||[]).length;return `<div style="display:flex;gap:12px;align-items:center;border:1px solid ${o.id===curOut?'var(--or)':'var(--line)'};border-radius:12px;padding:10px;margin-bottom:10px;${o.done?'opacity:.6':''}">
+    <div style="flex:1;min-width:0"><b>🧭 ${esc(o.name)}</b><div class="sub">${esc([fDate(o.date),o.moment,o.conditions].filter(Boolean).join(' · '))}</div><div class="sub">${n} endroit${n>1?'s':''}${o.done?' · faite':''}</div></div>
+    <div style="display:grid;gap:6px;flex:none"><button class="btn or" data-oo="${o.id}">Ouvrir</button><button class="btn" data-oe="${o.id}">Modifier</button></div></div>`}).join(''):
+    '<p class="sub">Aucune sortie pour l’instant. Touche « ＋ Nouvelle sortie », puis ajoute des endroits depuis leur fiche (section « Sorties »).</p>';
+}
+function editOuting(o){
+  const isNew=!o;o=o||{id:uid(),name:'',date:today(),moment:'',conditions:'',notes:'',placeIds:[],done:false,created:now()};
+  const b=modal(`<h2>${isNew?'Nouvelle sortie':'Modifier la sortie'}</h2>
+    <label class="f">Nom<input id="oN" value="${esc(o.name)}" placeholder="ex. Vieux canal à l’heure bleue"></label>
+    <div class="g2"><label class="f">Date<input id="oD" type="date" value="${esc(o.date)}"></label><label class="f">Moment<select id="oM">${MOMENTS.map(m=>`<option ${o.moment===m?'selected':''} value="${esc(m)}">${m||'—'}</option>`).join('')}</select></label></div>
+    <label class="f">Conditions recherchées<input id="oC" value="${esc(o.conditions)}" placeholder="ex. brouillard, neige fraîche, ciel dégagé"></label>
+    <label class="f">Idées, angles à essayer<textarea id="oT">${esc(o.notes)}</textarea></label>
+    <label style="display:flex;gap:8px;align-items:center;margin:0 0 12px"><input type="checkbox" id="oF" ${o.done?'checked':''}> Sortie faite</label>
+    <div class="row"><button class="btn or" data-s="1">${isNew?'Créer et ouvrir':'Enregistrer'}</button><button class="btn" data-x="1">Annuler</button>${isNew?'':'<button class="btn rouge" data-del="1">Supprimer</button>'}</div>`);
+  b.onclick=e=>{const t=e.target.closest('button');if(!t)return;
+    if(t.dataset.x){closeModal();return}
+    if(t.dataset.del){if(!confirm('Supprimer la sortie « '+o.name+' » ? Les endroits ne sont pas touchés.'))return;D.outings=D.outings.filter(y=>y.id!==o.id);D.del[o.id]=now();if(curOut===o.id)closeOuting();closeModal();changed();drawOutings();return}
+    if(t.dataset.s){const n=$('oN').value.trim();if(!n){$('oN').focus();return}
+      Object.assign(o,{name:n,date:$('oD').value||today(),moment:$('oM').value,conditions:$('oC').value.trim(),notes:$('oT').value.trim(),done:$('oF').checked,upd:now()});
+      if(isNew){D.outings=D.outings||[];D.outings.push(o)}closeModal();changed();
+      if(isNew){openOuting(o.id);setFilter('visit');outAdd=true;drawOutBar();refresh();toast('Sortie créée. Touche les endroits à visiter pour les ajouter, puis « Terminé ».',6000)}else{drawOutings();drawOutBar()}}};
+}
+function openOuting(id){curOut=id;outAdd=false;showView('map');closeSheetKeep();drawOutBar();refresh();const o=outById(id),pl=D.places.filter(p=>(o.placeIds||[]).includes(p.id));if(pl.length)map.fitBounds(pl.map(p=>[p.lat,p.lng]),{maxZoom:16,padding:[60,60]})}
+function closeOuting(){curOut=null;outAdd=false;drawOutBar();refresh()}
+function drawOutBar(){const o=outById(curOut);$('oBar').classList.toggle('hide',!o);drawFChip();if(!o)return;const n=(o.placeIds||[]).length;
+  $('oBarT').textContent='🧭 '+o.name+' · '+n+' endroit'+(n>1?'s':'')+(o.moment?' · '+o.moment:'')+(outAdd?' — touche les marqueurs pour ajouter ou retirer':'');
+  $('oAdd').textContent=outAdd?'✓ Terminé':'＋ Ajouter des endroits';$('oAdd').classList.toggle('or',true)}
+const outPlaces=o=>{const pl=(o.placeIds||[]).map(placeById).filter(Boolean);return me?pl.sort((a,b)=>distTo(a)-distTo(b)):pl};
+$('oList').onclick=()=>{const o=outById(curOut);if(!o)return;const pl=outPlaces(o);
+  const b=modal(`<h2>🧭 ${esc(o.name)}</h2><p class="sub">${esc([fDate(o.date),o.moment,o.conditions].filter(Boolean).join(' · '))}</p>${o.notes?`<p>${esc(o.notes)}</p>`:''}
+    ${pl.map((p,i)=>{const ph=photosOf(p.id);return `<div style="border-top:1px solid var(--line);padding:10px 0"><b>${i+1}. ${esc(p.name||'Sans nom')}</b> <span class="sub">${me?fDist(distTo(p)):''} · ${esc((STATUS[p.status]||{}).t||'')}</span>
+      ${p.ideas?`<div class="sub">💡 ${esc(p.ideas)}</div>`:''}
+      ${ph.length?`<div class="thumbs" style="margin-top:6px;grid-template-columns:repeat(auto-fill,minmax(72px,1fr))">${ph.slice(0,8).map(x=>thumbHtml(x)).join('')}</div>`:'<div class="sub">Pas encore de photo ici.</div>'}
+      <div class="row" style="margin:6px 0 0"><button class="btn" data-op="${p.id}">Ouvrir la fiche</button><button class="btn" data-or="${p.id}">Retirer de la sortie</button></div></div>`}).join('')||'<p class="sub">Aucun endroit dans cette sortie.</p>'}
+    <div class="row"><button class="btn" data-x="1">Fermer</button></div>`);
+  hydrate(b);
+  b.onclick=e=>{const t=e.target.closest('button');if(!t)return;
+    if(t.dataset.x){closeModal();return}
+    if(t.dataset.op){closeModal();openPlace(t.dataset.op);return}
+    if(t.dataset.or){o.placeIds=o.placeIds.filter(y=>y!==t.dataset.or);touch(o);drawOutBar();closeModal();$('oList').click();return}
+    if(t.dataset.ph){closeModal();const x=D.photos.find(y=>y.id===t.dataset.ph);if(x)openLightbox(photosOf(x.placeId),x.id)}};
+};
+$('oRoute').onclick=()=>{const o=outById(curOut);if(!o)return;const pl=outPlaces(o);if(!pl.length)return toast('Ajoute d’abord des endroits à la sortie.');
+  const ll=p=>p.lat.toFixed(6)+','+p.lng.toFixed(6),dest=pl[pl.length-1],way=pl.slice(0,-1).slice(0,9);
+  const url='https://www.google.com/maps/dir/?api=1'+(me?'&origin='+me.lat.toFixed(6)+','+me.lng.toFixed(6):'')+'&destination='+ll(dest)+(way.length?'&waypoints='+encodeURIComponent(way.map(ll).join('|')):'')+'&travelmode=driving';
+  window.open(url,'_blank','noopener')||(location.href=url)};
+$('oClose').onclick=closeOuting;
+$('oAdd').onclick=()=>{outAdd=!outAdd;drawOutBar();refresh();if(outAdd)toast('Touche les marqueurs pour les ajouter ou les retirer. Le menu ☰ › Afficher filtre ce qui est montré.',5000)};
+$('oNew').onclick=()=>editOuting(null);
+$('osClose').onclick=()=>showView('map');
+$('oListBody').onclick=e=>{const a=e.target.closest('[data-oo]');if(a){openOuting(a.dataset.oo);return}const b=e.target.closest('[data-oe]');if(b)editOuting(outById(b.dataset.oe))};
+
+/* ---------- Présentation client ---------- */
+function presShots(){const P=projById(curProj);if(!P)return[];return D.places.filter(p=>(p.projectIds||[]).includes(P.id)&&p.shotDir!=null).sort((a,b)=>(a.created||'').localeCompare(b.created||''))}
+function startPresent(){
+  const P=projById(curProj);if(!P)return;
+  showView('map');closeSheetKeep();document.body.classList.add('present');
+  const shots=presShots(),pl=D.places.filter(p=>(p.projectIds||[]).includes(P.id));
+  $('pres').innerHTML=`<div style="display:flex;gap:10px;align-items:center"><img src="logo-64.png" alt="" style="width:40px;height:40px;border-radius:9px"><div><b style="letter-spacing:.06em">SANDALAU</b><div class="sub" style="color:var(--or)">Deny Cardinal Photography</div></div></div>
+    <h2>${esc(P.name)}</h2><div class="sub">${esc([P.client,P.address,fDate(P.date)].filter(Boolean).join(' · '))}</div>
+    ${P.notes?`<p>${esc(P.notes)}</p>`:''}
+    <h3>Prises de vue prévues (${shots.length})</h3>
+    ${shots.length?`<ol>${shots.map(p=>`<li><b>${esc(p.name||'Prise de vue')}</b><div class="sub">Direction ${esc(dirTxt(p.shotDir))}${p.shotF35?' · objectif '+p.shotF35+' mm':''}</div>${p.ideas||p.description?`<div class="sub">${esc(p.ideas||p.description)}</div>`:''}</li>`).join('')}</ol>`:'<p class="sub">Aucune prise prévue : utilise « 🎯 Placer la caméra prévue » dans la fiche des endroits du projet.</p>'}
+    <div class="row" id="presBtns"><button class="btn or" id="presPrint">🖨 Imprimer / PDF</button><button class="btn" id="presQuit">Quitter (Échap)</button></div>`;
+  $('pres').classList.remove('hide');
+  $('presPrint').onclick=()=>{try{window.print()}catch(e){toast('Impression non disponible ici.')}};
+  $('presQuit').onclick=stopPresent;
+  if(pl.length)map.fitBounds(pl.map(p=>[p.lat,p.lng]),{maxZoom:18,paddingTopLeft:[innerWidth>700?400:20,20],paddingBottomRight:[20,20]});
+  setTimeout(()=>{map.invalidateSize();refresh()},300);
+}
+function stopPresent(){document.body.classList.remove('present');$('pres').classList.add('hide');refresh()}
 
 /* ---------- Recherche ---------- */
 let qT2;
@@ -1026,7 +1212,8 @@ $('setupForm').onsubmit=async e=>{e.preventDefault();
 
 /* ---------- Vues ---------- */
 function showView(v){
-  $('gal').classList.toggle('hide',v!=='gal');$('set').classList.toggle('hide',v!=='set');$('proj').classList.toggle('hide',v!=='proj');
+  $('gal').classList.toggle('hide',v!=='gal');$('set').classList.toggle('hide',v!=='set');$('proj').classList.toggle('hide',v!=='proj');$('outs').classList.toggle('hide',v!=='outs');
+  if(v==='outs')drawOutings();
   if(v==='proj')drawProjects();
   ['nMap','nGal','nSet'].forEach(i=>$(i).classList.toggle('on',i==={map:'nMap',gal:'nGal',set:'nSet'}[v]));
   if(v==='gal'){sel.clear();selMode=false;drawGallery()}
@@ -1046,7 +1233,7 @@ function refresh(fit){
   {const pl=D.places.filter(inProj);if(fit&&pl.length&&(!me||curProj))map.fitBounds(pl.map(p=>[p.lat,p.lng]),{maxZoom:curProj?17:15,padding:[40,40]})}
 }
 
-drawLegend();
+drawLegend();drawFChip();
 loadAll();
 startGeo();
 }
